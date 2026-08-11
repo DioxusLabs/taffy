@@ -388,6 +388,7 @@ pub(super) fn align_and_position_item(
             parent_size: containing_block_size.map(Option::Some),
             available_space: grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
             vertical_margins_are_collapsible: Line::FALSE,
+            content_offset_y: 0.0,
         },
     );
 

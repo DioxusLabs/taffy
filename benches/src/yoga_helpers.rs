@@ -207,6 +207,9 @@ fn apply_taffy_style(node: &mut yg::Node, style: &tf::Style) {
         tf::Display::Block => panic!("Yoga does not support CSS Block layout"),
         tf::Display::FlowRoot => panic!("Yoga does not support CSS Block layout"),
         tf::Display::GridLanes => panic!("Yoga does not support CSS Grid Lanes layout"),
+        tf::Display::Table | tf::Display::TableRowGroup | tf::Display::TableRow | tf::Display::TableCell => {
+            panic!("Yoga does not support CSS Table layout")
+        }
     });
 
     // box_sizing

@@ -33,6 +33,8 @@ use crate::{LayoutBlockContainer, compute::compute_block_layout};
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
 use crate::{LayoutGridContainer, compute::compute_grid_layout};
+#[cfg(feature = "table_layout")]
+use crate::{LayoutTableContainer, compute::compute_table_layout};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -259,6 +261,14 @@ impl<NodeContext> PrintTree for TaffyTree<NodeContext> {
             (_, Display::Grid) => "GRID",
             #[cfg(feature = "grid_lanes")]
             (_, Display::GridLanes) => "GRID-LANES",
+            #[cfg(feature = "table_layout")]
+            (_, Display::Table) => "TABLE",
+            #[cfg(feature = "table_layout")]
+            (_, Display::TableRowGroup) => "TABLE-ROW-GROUP",
+            #[cfg(feature = "table_layout")]
+            (_, Display::TableRow) => "TABLE-ROW",
+            #[cfg(feature = "table_layout")]
+            (_, Display::TableCell) => "TABLE-CELL",
         }
     }
 
@@ -334,6 +344,14 @@ where
                 (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
                 #[cfg(feature = "grid_lanes")]
                 (Display::GridLanes, true) => compute_grid_lanes_layout(tree, node_id, inputs),
+                #[cfg(feature = "table_layout")]
+                (Display::Table, true) => compute_table_layout(tree, node_id, inputs),
+                // Cells are block containers. Rows and row groups are laid out by their parent
+                // table; one encountered here is outside a table, so fall back to block layout.
+                #[cfg(feature = "table_layout")]
+                (Display::TableCell | Display::TableRow | Display::TableRowGroup, true) => {
+                    compute_block_layout(tree, node_id, inputs, None)
+                }
                 (_, false) => {
                     let node_key = node_id.into();
                     let style = &tree.taffy.nodes[node_key].style;
@@ -506,6 +524,31 @@ where
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
         self.compute_child_layout(node_id, inputs, block_ctx)
+    }
+}
+
+#[cfg(feature = "table_layout")]
+impl<NodeContext, MeasureFunction> LayoutTableContainer for TaffyView<'_, NodeContext, MeasureFunction>
+where
+    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+{
+    type TableContainerStyle<'a>
+        = &'a Style
+    where
+        Self: 'a;
+    type TableItemStyle<'a>
+        = &'a Style
+    where
+        Self: 'a;
+
+    #[inline(always)]
+    fn get_table_container_style(&self, node_id: NodeId) -> Self::TableContainerStyle<'_> {
+        self.get_core_container_style(node_id)
+    }
+
+    #[inline(always)]
+    fn get_table_child_style(&self, child_node_id: NodeId) -> Self::TableItemStyle<'_> {
+        self.get_core_container_style(child_node_id)
     }
 }
 
