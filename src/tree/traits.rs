@@ -128,6 +128,7 @@
 //!
 use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
 use crate::CheapCloneStr;
+use crate::CheapCloneStr;
 use crate::debug::debug_log;
 use crate::geometry::{AbsoluteAxis, Line, Size};
 use crate::style::CalcHandle;
@@ -137,6 +138,7 @@ use crate::style::{FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "grid")]
 use crate::style::{GridContainerStyle, GridItemStyle};
 #[cfg(feature = "block_layout")]
+use crate::tree::RequestedBaselines;
 use crate::{BlockContainerStyle, BlockContext, BlockItemStyle};
 
 #[cfg(feature = "grid")]
@@ -432,6 +434,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 axis: axis.into(),
                 run_mode: RunMode::ComputeSize,
                 vertical_margins_are_collapsible,
+                requested_baselines: RequestedBaselines::NONE,
             },
         )
         .size
@@ -461,6 +464,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 axis: RequestedAxis::Both,
                 run_mode: RunMode::ComputeSize,
                 vertical_margins_are_collapsible,
+                requested_baselines: RequestedBaselines::NONE,
             },
         )
         .size
@@ -488,6 +492,7 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
                 axis: RequestedAxis::Both,
                 run_mode: RunMode::PerformLayout,
                 vertical_margins_are_collapsible,
+                requested_baselines: RequestedBaselines::NONE,
             },
         )
     }

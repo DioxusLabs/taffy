@@ -13,9 +13,13 @@ use crate::tree::{
     AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, LayoutFlexboxContainer, LayoutPartialTreeExt, NodeId,
     OofPositioningArea,
 };
-use crate::tree::{Baselines, Layout, LayoutInput, LayoutOutput, OofCandidate, OofCandidates, RunMode, SizingMode};
+use crate::tree::{
+    Baselines, Layout, LayoutInput, LayoutOutput, OofCandidate, OofCandidates, RequestedBaselines, RunMode, SizingMode,
+};
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
+use crate::util::debug::debug_log;
+use crate::util::sys::{Vec, f32_max, f32_min, new_vec_with_capacity};
 use crate::util::sys::{Vec, f32_max, f32_min, new_vec_with_capacity};
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{BoxGenerationMode, BoxSizing, Dimension, Direction, RequestedAxis};
@@ -2093,6 +2097,7 @@ fn determine_hypothetical_cross_size(
                         height: if constants.is_row { child_available_cross } else { child_available_main },
                     },
                     vertical_margins_are_collapsible: Line::FALSE,
+                    requested_baselines: RequestedBaselines::NONE,
                 },
             )
             .size
@@ -2173,6 +2178,7 @@ fn calculate_children_base_lines(
                     .maybe_sub(child.margin.sum_axes())
                     .maybe_max(Size::ZERO),
                     vertical_margins_are_collapsible: Line::FALSE,
+                    requested_baselines: RequestedBaselines::NONE,
                 },
             );
 
@@ -2644,6 +2650,7 @@ fn calculate_flex_item(
             // The available space passed to the child excludes the child's margins
             available_space: (container_size - item.margin.sum_axes()).map(|s| s.max(0.0).into()),
             vertical_margins_are_collapsible: Line::FALSE,
+            requested_baselines: RequestedBaselines::NONE,
         },
     );
     let LayoutOutput {
