@@ -95,9 +95,11 @@ where
     debug_log!("min_size ", dbg:node_min_size);
     debug_log!("max_size ", dbg:node_max_size);
 
-    // Return early if both width and height are known
+    // Return early if both width and height are known (unless baselines were requested, which only
+    // the measure function can provide)
     if run_mode == RunMode::ComputeSize
         && has_styles_preventing_being_collapsed_through
+        && inputs.requested_baselines.is_empty()
         && node_size.both_axis_defined()
     {
         return LayoutOutput {
