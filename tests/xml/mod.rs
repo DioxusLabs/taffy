@@ -14466,6 +14466,70 @@ mod flex {
     }
 
     #[test]
+    fn flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__border_box_ltr() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__border_box_ltr",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__content_box_ltr() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__content_box_ltr",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__border_box_rtl() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__border_box_rtl",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__content_box_rtl() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_indefinite_container_resolves__content_box_rtl",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_min_width_container_resolves__border_box_ltr() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_min_width_container_resolves__border_box_ltr",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_min_width_container_resolves__content_box_ltr() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_min_width_container_resolves__content_box_ltr",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_min_width_container_resolves__border_box_rtl() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_min_width_container_resolves__border_box_rtl",
+        );
+    }
+
+    #[test]
+    fn flex_percent_width_child_of_grown_item_in_min_width_container_resolves__content_box_rtl() {
+        crate::run_xml_test(
+            "flex",
+            "flex_percent_width_child_of_grown_item_in_min_width_container_resolves__content_box_rtl",
+        );
+    }
+
+    #[test]
     fn flex_root_ignored__border_box_ltr() {
         crate::run_xml_test("flex", "flex_root_ignored__border_box_ltr");
     }
