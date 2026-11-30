@@ -54,6 +54,13 @@ pub(crate) fn resolve_sizing_keyword(
     }
 }
 
+/// The output of [`resolve_absolute_sizing_keywords`]
+pub(crate) struct AbsoluteSizingKeywordsOutput {
+    /// Whether the item's height is definite (for the purpose of resolving the percentage
+    /// heights of its children). A height measured from the item's content is not.
+    pub(crate) height_is_definite: bool,
+}
+
 /// Resolve the sizing keywords (`min-content`, `max-content`, `fit-content`, `fit-content(...)`,
 /// and `stretch`) on the size styles of an absolutely positioned item, filling in the
 /// corresponding `known_dimensions` axes.
@@ -63,8 +70,6 @@ pub(crate) fn resolve_sizing_keyword(
 /// - The stretch size in each axis is the containing block minus the item's insets and margins
 ///   in that axis.
 ///
-/// Returns whether the height was measured from the item's content (in which case it is not a
-/// definite size for the item's children to resolve percentages against).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_absolute_sizing_keywords(
     tree: &mut impl LayoutPartialTree,
@@ -75,7 +80,7 @@ pub(crate) fn resolve_absolute_sizing_keywords(
     inset: Rect<Option<f32>>,
     margin: Rect<Option<f32>>,
     sizing_mode: SizingMode,
-) -> bool {
+) -> AbsoluteSizingKeywordsOutput {
     let stretch_size = Size {
         width: f32_max(
             area_size.width
@@ -110,7 +115,7 @@ pub(crate) fn resolve_absolute_sizing_keywords(
         None
     };
 
-    let height_is_measured = matches!(keyword_height, Some(SizingKeywordResolution::Measure(_)));
+    let height_is_definite = !matches!(keyword_height, Some(SizingKeywordResolution::Measure(_)));
 
     match (keyword_width, keyword_height) {
         // If both axes need to be measured then resolve them with a single measure call
@@ -166,5 +171,5 @@ pub(crate) fn resolve_absolute_sizing_keywords(
         }
     }
 
-    height_is_measured
+    AbsoluteSizingKeywordsOutput { height_is_definite }
 }

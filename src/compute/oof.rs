@@ -640,7 +640,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     // children do not resolve against it.
     let mut height_is_definite = true;
     if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
-        let height_is_measured = resolve_absolute_sizing_keywords(
+        let keywords_output = resolve_absolute_sizing_keywords(
             tree,
             candidate.node,
             &mut known_dimensions,
@@ -650,7 +650,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
             margin,
             SizingMode::ContentSize,
         );
-        height_is_definite = !height_is_measured;
+        height_is_definite = keywords_output.height_is_definite;
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
     }
 
