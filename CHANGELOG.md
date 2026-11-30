@@ -1,8 +1,19 @@
 # Changelog
 
+
 ## Unreleased
 
 - `TaffyTree` resolves `calc()` values, which it previously resolved to 0. `TaffyTree::new_calc` stores a `LinearCalc` (a percentage plus a length) and `remove_calc` removes it. `compute_layout_with_measure_and_calc` gives measure functions a `CalcResolver` for calc in a leaf's own style (#PR).
+
+## 0.16.1
+
+### Fixed
+
+- Flexbox: treat flex item widths as definite so percentage widths inside them resolve (#1437).
+- Flexbox: don't resolve percentage heights against an indefinite cross size in a row flex container. Percentage heights inside stretched items still resolve against the stretched height (#1440, #1441).
+- Grid: don't resolve percentage heights inside grid items whose height is measured from their content (#1438).
+- Absolute positioning: don't resolve percentage heights inside absolutely positioned boxes whose height is measured from their content (#1439).
+
 
 ## 0.16.0
 

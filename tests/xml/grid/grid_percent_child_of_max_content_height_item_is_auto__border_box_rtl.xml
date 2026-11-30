@@ -1,0 +1,21 @@
+<test name="grid_percent_child_of_max_content_height_item_is_auto__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="rtl" position="absolute" width="200px">
+      <div display="block" direction="rtl" position="relative" height="max-content">
+        <div display="block" direction="rtl" position="relative" height="50%">
+          <div display="block" direction="rtl" position="relative" height="100px"/>
+        </div>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="100" resolved-rows="100px" resolved-columns="200px">
+      <node x="0" y="0" width="200" height="100">
+        <node x="0" y="0" width="200" height="100">
+          <node x="0" y="0" width="200" height="100"/>
+        </node>
+      </node>
+    </node>
+  </expectations>
+</test>
