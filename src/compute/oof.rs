@@ -634,12 +634,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     // Resolve any sizing keywords (min-content, max-content, fit-content, fit-content(...),
     // stretch) in the size styles. An explicitly sized axis takes precedence over the
     // automatic size below.
-    //
-    // A height that is measured from the box's content (rather than coming from its styles, its
-    // containing block, or an aspect ratio) is not definite: percentage heights of the box's
-    // children do not resolve against it.
-    let mut height_is_definite = true;
-    if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
+    let keyword_height_is_measured = if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
         let keywords_output = resolve_absolute_sizing_keywords(
             tree,
             candidate.node,
@@ -650,9 +645,11 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
             margin,
             SizingMode::ContentSize,
         );
-        height_is_definite = !keywords_output.height_is_measured;
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
-    }
+        keywords_output.height_is_measured
+    } else {
+        false
+    };
 
     // Resolve automatic sizes <https://www.w3.org/TR/css-position-3/#abspos-auto-size>
     //
@@ -689,10 +686,14 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
         }
     }
 
+    // A height that is measured from the box's content (rather than coming from its styles, its
+    // containing block, or an aspect ratio) is not definite: percentage heights of the box's
+    // children do not resolve against it.
+    let height_is_definite = known_dimensions.height.is_some() && !keyword_height_is_measured;
+
     let final_size = match (known_dimensions.width, known_dimensions.height) {
         (Some(width), Some(height)) => Size { width, height },
         _ => {
-            height_is_definite &= known_dimensions.height.is_some();
             let measured_size = tree.measure_child_size_both(
                 candidate.node,
                 known_dimensions,
