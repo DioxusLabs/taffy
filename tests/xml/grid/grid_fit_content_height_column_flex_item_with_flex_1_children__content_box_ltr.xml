@@ -1,0 +1,27 @@
+<test name="grid_fit_content_height_column_flex_item_with_flex_1_children__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" width="230px">
+      <div display="flex" box-sizing="content-box" direction="ltr" position="relative" flex-direction="column" height="fit-content" row-gap="8px" column-gap="8px">
+        <div display="block" box-sizing="content-box" direction="ltr" position="relative" overflow-x="hidden" overflow-y="hidden" scrollbar-width="15" flex-grow="1" flex-basis="0%">
+          <div display="block" box-sizing="content-box" direction="ltr" position="relative" height="10px"/>
+        </div>
+        <div display="block" box-sizing="content-box" direction="ltr" position="relative" overflow-x="hidden" overflow-y="hidden" scrollbar-width="15" flex-grow="1" flex-basis="0%">
+          <div display="block" box-sizing="content-box" direction="ltr" position="relative" height="30px"/>
+        </div>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="230" height="48" resolved-rows="48px" resolved-columns="230px">
+      <node x="0" y="0" width="230" height="48">
+        <node x="0" y="0" width="230" height="10" scroll_width="0" scroll_height="0">
+          <node x="0" y="0" width="230" height="10"/>
+        </node>
+        <node x="0" y="18" width="230" height="30" scroll_width="0" scroll_height="0">
+          <node x="0" y="0" width="230" height="30"/>
+        </node>
+      </node>
+    </node>
+  </expectations>
+</test>
