@@ -62,6 +62,9 @@ pub(crate) fn resolve_sizing_keyword(
 ///   resolve against).
 /// - The stretch size in each axis is the containing block minus the item's insets and margins
 ///   in that axis.
+///
+/// Returns whether the height was measured from the item's content (in which case it is not a
+/// definite size for the item's children to resolve percentages against).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_absolute_sizing_keywords(
     tree: &mut impl LayoutPartialTree,
@@ -72,7 +75,7 @@ pub(crate) fn resolve_absolute_sizing_keywords(
     inset: Rect<Option<f32>>,
     margin: Rect<Option<f32>>,
     sizing_mode: SizingMode,
-) {
+) -> bool {
     let stretch_size = Size {
         width: f32_max(
             area_size.width
@@ -106,6 +109,8 @@ pub(crate) fn resolve_absolute_sizing_keywords(
     } else {
         None
     };
+
+    let height_is_measured = matches!(keyword_height, Some(SizingKeywordResolution::Measure(_)));
 
     match (keyword_width, keyword_height) {
         // If both axes need to be measured then resolve them with a single measure call
@@ -160,4 +165,6 @@ pub(crate) fn resolve_absolute_sizing_keywords(
             }
         }
     }
+
+    height_is_measured
 }
