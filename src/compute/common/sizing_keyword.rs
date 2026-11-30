@@ -54,13 +54,6 @@ pub(crate) fn resolve_sizing_keyword(
     }
 }
 
-/// The output of [`resolve_absolute_sizing_keywords`]
-pub(crate) struct AbsoluteSizingKeywordsOutput {
-    /// Whether the item's height is definite (for the purpose of resolving the percentage
-    /// heights of its children). A height measured from the item's content is not.
-    pub(crate) height_is_definite: bool,
-}
-
 /// Resolve the sizing keywords (`min-content`, `max-content`, `fit-content`, `fit-content(...)`,
 /// and `stretch`) on the size styles of an absolutely positioned item, filling in the
 /// corresponding `known_dimensions` axes.
@@ -69,18 +62,20 @@ pub(crate) struct AbsoluteSizingKeywordsOutput {
 ///   resolve against).
 /// - The stretch size in each axis is the containing block minus the item's insets and margins
 ///   in that axis.
-///
+/// - `known_dimensions_are_definite` is updated alongside `known_dimensions`: a height that is
+///   measured from the item's content is marked as indefinite.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_absolute_sizing_keywords(
     tree: &mut impl LayoutPartialTree,
     node: NodeId,
     known_dimensions: &mut Size<Option<f32>>,
+    known_dimensions_are_definite: &mut Size<bool>,
     size_style: Size<Dimension>,
     area_size: Size<f32>,
     inset: Rect<Option<f32>>,
     margin: Rect<Option<f32>>,
     sizing_mode: SizingMode,
-) -> AbsoluteSizingKeywordsOutput {
+) {
     let stretch_size = Size {
         width: f32_max(
             area_size.width
@@ -115,7 +110,9 @@ pub(crate) fn resolve_absolute_sizing_keywords(
         None
     };
 
-    let height_is_definite = !matches!(keyword_height, Some(SizingKeywordResolution::Measure(_)));
+    if matches!(keyword_height, Some(SizingKeywordResolution::Measure(_))) {
+        known_dimensions_are_definite.height = false;
+    }
 
     match (keyword_width, keyword_height) {
         // If both axes need to be measured then resolve them with a single measure call
@@ -170,6 +167,4 @@ pub(crate) fn resolve_absolute_sizing_keywords(
             }
         }
     }
-
-    AbsoluteSizingKeywordsOutput { height_is_definite }
 }
