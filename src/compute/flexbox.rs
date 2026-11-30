@@ -1444,13 +1444,15 @@ fn collect_balanced_flex_lines<'a>(
 }
 
 /// Compute whether each of an item's known dimensions should be treated as definite when performing
-/// layout on the item. An item's post-flexing main size is only treated as definite if the container
-/// has a definite main size or the item's used flex basis is definite.
+/// layout on the item. An item's post-flexing main height is only treated as definite if the container
+/// has a definite main size or the item's used flex basis is definite. Its post-flexing main width is
+/// always definite: it is resolved before the item's contents are laid out, so percentage widths
+/// within the item always resolve against it.
 /// See <https://www.w3.org/TR/css-flexbox-1/#definite-sizes>
 #[inline]
 fn item_known_dimension_definiteness(constants: &AlgoConstants, item: &FlexItem) -> Size<bool> {
     let dir = constants.dir;
-    let main_is_definite = constants.has_definite_main_size || item.flex_basis_is_definite;
+    let main_is_definite = dir.is_row() || constants.has_definite_main_size || item.flex_basis_is_definite;
 
     // An item's cross size is definite if it is stretched (it stretches to the flex line, whose
     // size is known by the time the item's final layout is performed), or if its cross size style
