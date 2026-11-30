@@ -638,19 +638,19 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     // A height that is measured from the box's content (rather than coming from its styles, its
     // containing block, or an aspect ratio) is not definite: percentage heights of the box's
     // children do not resolve against it.
-    let mut known_dimensions_are_definite = Size { width: true, height: true };
+    let mut height_is_measured = false;
     if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
-        resolve_absolute_sizing_keywords(
+        let keywords_output = resolve_absolute_sizing_keywords(
             tree,
             candidate.node,
             &mut known_dimensions,
-            &mut known_dimensions_are_definite,
             size_style,
             area_size,
             Rect { left, right, top, bottom },
             margin,
             SizingMode::ContentSize,
         );
+        height_is_measured = keywords_output.height_is_measured;
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
     }
 
@@ -692,9 +692,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     let final_size = match (known_dimensions.width, known_dimensions.height) {
         (Some(width), Some(height)) => Size { width, height },
         _ => {
-            if known_dimensions.height.is_none() {
-                known_dimensions_are_definite.height = false;
-            }
+            height_is_measured |= known_dimensions.height.is_none();
             let measured_size = tree.measure_child_size_both(
                 candidate.node,
                 known_dimensions,
@@ -710,7 +708,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
 
     let layout_input = LayoutInput {
         known_dimensions: final_size.map(Some),
-        known_dimensions_are_definite,
+        known_dimensions_are_definite: Size { width: true, height: !height_is_measured },
         parent_size: area_size.map(Some),
         available_space,
         sizing_mode: SizingMode::ContentSize,
