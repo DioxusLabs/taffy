@@ -1,0 +1,21 @@
+<test name="flex_percent_child_of_stretched_row_flex_item_resolves__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="ltr" position="absolute" width="200px" height="300px">
+      <div display="flex" direction="ltr" position="relative" width="100px">
+        <div display="block" direction="ltr" position="relative" width="20px" height="50%">
+          <div display="block" direction="ltr" position="relative" height="100px"/>
+        </div>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="300">
+      <node x="0" y="0" width="100" height="300">
+        <node x="0" y="0" width="20" height="150">
+          <node x="0" y="0" width="20" height="100"/>
+        </node>
+      </node>
+    </node>
+  </expectations>
+</test>

@@ -219,6 +219,10 @@ struct AlgoConstants {
     /// it is indefinite for the purposes of resolving percentage sizes of items and collecting items
     /// into flex lines. See <https://www.w3.org/TR/css-flexbox-1/#definite-sizes>.
     known_main_size_is_definite: bool,
+    /// Whether the known cross size of the node (if any) is definite. This is `false` when a parent
+    /// imposes a cross size on this node that is derived from the node's own content, in which case
+    /// it is indefinite for the purposes of resolving percentage sizes of items.
+    known_cross_size_is_definite: bool,
     /// Whether the node has a known main size which is definite (as of the start of layout,
     /// before the main size is determined from the node's contents)
     has_definite_main_size: bool,
@@ -748,7 +752,8 @@ fn compute_constants(
     let node_inner_size = node_outer_size.maybe_sub(content_box_inset.sum_axes());
     let known_main_size_is_definite = known_dimensions_are_definite.main(dir);
     let has_definite_main_size = known_main_size_is_definite && known_dimensions.main(dir).is_some();
-    let has_definite_cross_size = known_dimensions_are_definite.cross(dir) && known_dimensions.cross(dir).is_some();
+    let known_cross_size_is_definite = known_dimensions_are_definite.cross(dir);
+    let has_definite_cross_size = known_cross_size_is_definite && known_dimensions.cross(dir).is_some();
     let cross_axis_available_space_is_definite =
         has_definite_cross_size || matches!(available_space.cross(dir), AvailableSpace::Definite(_));
     let gap = style.gap().resolve_or_zero(node_inner_size.or(Size::zero()), |val, basis| tree.calc(val, basis));
@@ -792,6 +797,7 @@ fn compute_constants(
         node_outer_size,
         node_inner_size,
         known_main_size_is_definite,
+        known_cross_size_is_definite,
         has_definite_main_size,
         has_definite_cross_size,
         cross_axis_available_space_is_definite,
@@ -834,13 +840,19 @@ fn generate_anonymous_flex_items(
     constants: &AlgoConstants,
 ) -> Vec<FlexItem> {
     // Percentage sizes of items resolve against the container's inner size, but only if that size
-    // is definite. A known main size which is derived from the container's own content is treated
-    // as indefinite here.
-    let percent_resolution_size = if constants.known_main_size_is_definite {
-        constants.node_inner_size
-    } else {
-        constants.node_inner_size.with_main(constants.dir, None)
-    };
+    // is definite. A known size which is derived from the container's own content is treated as
+    // indefinite here.
+    //
+    // An indefinite cross size is only dropped when it is a height: percentage widths resolve
+    // against a content-derived cross width (they are treated as auto when that width is
+    // measured, and then resolved against the result).
+    let mut percent_resolution_size = constants.node_inner_size;
+    if !constants.known_main_size_is_definite {
+        percent_resolution_size.set_main(constants.dir, None);
+    }
+    if !constants.known_cross_size_is_definite && constants.dir.is_row() {
+        percent_resolution_size.set_cross(constants.dir, None);
+    }
 
     // Allocate once, for the child count, when the first item is generated (some children may not generate one)
     let child_count = tree.child_count(node);
