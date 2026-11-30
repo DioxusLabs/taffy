@@ -638,7 +638,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     // A height that is measured from the box's content (rather than coming from its styles, its
     // containing block, or an aspect ratio) is not definite: percentage heights of the box's
     // children do not resolve against it.
-    let mut height_is_measured = false;
+    let mut height_is_definite = true;
     if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
         let keywords_output = resolve_absolute_sizing_keywords(
             tree,
@@ -650,7 +650,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
             margin,
             SizingMode::ContentSize,
         );
-        height_is_measured = keywords_output.height_is_measured;
+        height_is_definite = !keywords_output.height_is_measured;
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
     }
 
@@ -692,7 +692,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     let final_size = match (known_dimensions.width, known_dimensions.height) {
         (Some(width), Some(height)) => Size { width, height },
         _ => {
-            height_is_measured |= known_dimensions.height.is_none();
+            height_is_definite &= known_dimensions.height.is_some();
             let measured_size = tree.measure_child_size_both(
                 candidate.node,
                 known_dimensions,
@@ -708,7 +708,7 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
 
     let layout_input = LayoutInput {
         known_dimensions: final_size.map(Some),
-        known_dimensions_are_definite: Size { width: true, height: !height_is_measured },
+        known_dimensions_are_definite: Size { width: true, height: height_is_definite },
         parent_size: area_size.map(Some),
         available_space,
         sizing_mode: SizingMode::ContentSize,
