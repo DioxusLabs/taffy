@@ -1,7 +1,9 @@
 //! Contains [TaffyTree](crate::tree::TaffyTree): the default implementation of [LayoutTree](crate::tree::LayoutTree), and the error type for Taffy.
 use crate::style::CalcHandle;
 #[cfg(feature = "calc")]
-use crate::style::{CalcStore, CompactLength, LengthPercentage, LinearCalc};
+use crate::style::{CalcStore, CompactLength, LengthPercentage};
+#[cfg(feature = "calc")]
+use core::cell::RefCell;
 #[cfg(not(feature = "std"))]
 use slotmap::SecondaryMap;
 #[cfg(feature = "std")]
@@ -152,7 +154,7 @@ impl NodeData {
 pub struct CalcResolver<'a> {
     /// The tree's `calc()` values
     #[cfg(feature = "calc")]
-    calcs: &'a CalcStore,
+    calcs: &'a RefCell<CalcStore>,
     #[cfg(not(feature = "calc"))]
     _store: core::marker::PhantomData<&'a ()>,
 }
@@ -162,7 +164,7 @@ impl CalcResolver<'_> {
     #[inline]
     pub fn resolve(&self, handle: CalcHandle, basis: f32) -> f32 {
         #[cfg(feature = "calc")]
-        return self.calcs.resolve(handle, basis);
+        return self.calcs.borrow_mut().resolve(handle, basis);
         #[cfg(not(feature = "calc"))]
         {
             let _ = (handle, basis);
@@ -195,9 +197,9 @@ pub struct TaffyTree<NodeContext = ()> {
     /// Layout mode configuration
     config: TaffyConfig,
 
-    /// The `calc()` values the nodes' styles refer to
+    /// The `calc()` closures the nodes' styles refer to (in a `RefCell` so that layout can call them through `&self`)
     #[cfg(feature = "calc")]
-    calcs: CalcStore,
+    calcs: RefCell<CalcStore>,
 }
 
 impl Default for TaffyTree {
@@ -440,7 +442,7 @@ where
     #[inline(always)]
     #[cfg(feature = "calc")]
     fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
-        self.taffy.calcs.resolve(val, basis)
+        self.taffy.calcs.borrow_mut().resolve(val, basis)
     }
 
     #[inline(always)]
@@ -654,7 +656,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
             #[cfg(feature = "calc")]
-            calcs: CalcStore::default(),
+            calcs: RefCell::new(CalcStore::default()),
         }
     }
 
@@ -717,28 +719,27 @@ impl<NodeContext> TaffyTree<NodeContext> {
         // captures -- alive after the node it belonged to is gone.
         self.node_context_data.clear();
         #[cfg(feature = "calc")]
-        self.calcs.clear();
+        self.calcs.get_mut().clear();
     }
 
-    /// Stores a `calc()` value and returns a style value that refers to it
+    /// Stores a `calc()` closure, which resolves the value against its percentage basis, and returns a style value that
+    /// refers to it
     ///
-    /// A value with a zero part is returned as a plain length or percentage, since a percentage-free handle would act
-    /// as `auto` against an indefinite basis. Removing a node doesn't remove the values its style refers to.
+    /// Layouts are cached, so the closure should return the same value for the same basis. Like a percentage, it
+    /// doesn't resolve against an indefinite basis. Removing a node doesn't remove the closures its style refers to.
     #[cfg(feature = "calc")]
-    pub fn new_calc(&mut self, calc: LinearCalc) -> LengthPercentage {
-        if calc.percent == 0.0 {
-            LengthPercentage::length(calc.length)
-        } else if calc.length == 0.0 {
-            LengthPercentage::percent(calc.percent)
-        } else {
-            LengthPercentage::calc(self.calcs.insert(calc))
-        }
+    pub fn new_calc<F>(&mut self, calc: F) -> LengthPercentage
+    where
+        F: FnMut(f32) -> f32 + Clone + 'static,
+    {
+        LengthPercentage::calc(self.calcs.get_mut().insert(crate::util::sys::Box::new(calc)))
     }
 
-    /// Removes the `calc()` value a style value from [`new_calc`](Self::new_calc) refers to (`value.into_raw()`)
+    /// Removes the `calc()` closure a style value from [`new_calc`](Self::new_calc) refers to (`value.into_raw()`), and
+    /// returns whether the tree held it
     #[cfg(feature = "calc")]
-    pub fn remove_calc(&mut self, value: CompactLength) -> Option<LinearCalc> {
-        if value.is_plain_calc() || value.is_fit_content_calc() { self.calcs.remove(value.calc_value()) } else { None }
+    pub fn remove_calc(&mut self, value: CompactLength) -> bool {
+        (value.is_plain_calc() || value.is_fit_content_calc()) && self.calcs.get_mut().remove(value.calc_value())
     }
 
     /// Remove a specific node from the tree and drop it

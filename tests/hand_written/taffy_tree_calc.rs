@@ -2,11 +2,11 @@
 #[cfg(feature = "calc")]
 mod taffy_tree_calc {
     use taffy::prelude::*;
-    use taffy::{BoxSizing, LinearCalc, compute_leaf_layout};
+    use taffy::{BoxSizing, compute_leaf_layout};
 
     /// `calc(percent% + px)`
-    fn lin(percent: f32, px: f32) -> LinearCalc {
-        LinearCalc::percent(percent / 100.0) + LinearCalc::length(px)
+    fn lin(percent: f32, px: f32) -> impl FnMut(f32) -> f32 + Clone + 'static {
+        move |basis| basis * percent / 100.0 + px
     }
 
     fn sized(width: Dimension, height: Dimension) -> Style {
@@ -46,20 +46,15 @@ mod taffy_tree_calc {
     }
 
     #[test]
-    fn a_length_alone_is_definite_against_an_indefinite_basis() {
+    fn a_calc_acts_as_auto_against_an_indefinite_basis() {
         let mut t: TaffyTree = TaffyTree::new();
-        assert_eq!(t.new_calc(lin(0.0, 15.0)), LengthPercentage::length(15.0));
-        assert_eq!(t.new_calc(lin(50.0, 0.0)), LengthPercentage::percent(0.5));
         let half = t.new_calc(lin(50.0, 10.0)).into();
-        let fixed = t.new_calc(lin(0.0, 15.0)).into();
         let inner = t.new_leaf(sized(auto(), length(30.0))).unwrap();
         let a = t.new_with_children(sized(length(20.0), half), &[inner]).unwrap();
-        let b = t.new_leaf(sized(length(20.0), fixed)).unwrap();
         let root_style = Style { flex_direction: FlexDirection::Column, ..sized(length(400.0), auto()) };
-        let root = t.new_with_children(root_style, &[a, b]).unwrap();
+        let root = t.new_with_children(root_style, &[a]).unwrap();
         t.compute_layout(root, Size::MAX_CONTENT).unwrap();
         assert_eq!(rect(&t, a), [0.0, 0.0, 20.0, 30.0]);
-        assert_eq!(rect(&t, b), [0.0, 30.0, 20.0, 15.0]);
     }
 
     #[cfg(feature = "grid")]
@@ -113,8 +108,8 @@ mod taffy_tree_calc {
         let root = t.new_with_children(sized(length(200.0), length(100.0)), &[a]).unwrap();
         t.compute_layout(root, Size::MAX_CONTENT).unwrap();
         assert_eq!(rect(&t, a)[2], 90.0);
-        assert_eq!(t.remove_calc(width.into_raw()), Some(lin(50.0, -10.0)));
-        assert_eq!(t.remove_calc(width.into_raw()), None);
+        assert!(t.remove_calc(width.into_raw()));
+        assert!(!t.remove_calc(width.into_raw()));
         t.mark_dirty(a).unwrap();
         t.compute_layout(root, Size::MAX_CONTENT).unwrap();
         assert_eq!(rect(&t, a)[2], 0.0);
