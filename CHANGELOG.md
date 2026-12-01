@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `TaffyTree` resolves `calc()` values, which it previously resolved to 0. `TaffyTree::new_calc` stores a closure that resolves the value against its percentage basis, and `remove_calc` removes it. `compute_layout_with_measure_and_calc` gives measure functions a `CalcResolver` for calc in a leaf's own style (#1435).
+
 ## 0.16.1
 
 ### Fixed
