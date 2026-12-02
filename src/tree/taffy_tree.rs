@@ -12,6 +12,19 @@ use crate::block::BlockContext;
 use crate::geometry::Size;
 use crate::style::{AvailableSpace, Display, Style};
 use crate::sys::DefaultCheapStr;
+/// Maximum ancestor-chain length `TaffyTree` will lay out before short-circuiting.
+///
+/// Taffy's layout algorithms recurse once per tree level on the native stack, so
+/// a sufficiently deep tree overflows it and aborts the process (a stack
+/// overflow is not catchable). This bound keeps `compute_child_layout` from
+/// recursing past a depth that fits comfortably in a default 8 MiB stack:
+/// measured, ~1.2 KiB per block-layout level, so 512 levels is ~0.6 MiB.
+///
+/// A node deeper than this is given a zero size instead of being laid out —
+/// the same degradation strategy `martensite-layout` uses for its
+/// `MAX_LAYOUT_DEPTH`. Override per-tree with [`TaffyTree::set_max_layout_depth`].
+pub const DEFAULT_MAX_LAYOUT_DEPTH: usize = 512;
+
 use crate::tree::{
     Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
     RoundTree, RunMode, TraversePartialTree, TraverseTree,
@@ -22,7 +35,7 @@ use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_wi
 use crate::CacheTree;
 use crate::compute::{
     compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    round_layout_with_max_depth,
 };
 
 #[cfg(feature = "block_layout")]
@@ -168,6 +181,10 @@ pub struct TaffyTree<NodeContext = ()> {
 
     /// Layout mode configuration
     config: TaffyConfig,
+
+    /// Maximum ancestor-chain length to lay out before short-circuiting a node's
+    /// subtree. See [`DEFAULT_MAX_LAYOUT_DEPTH`].
+    max_layout_depth: usize,
 }
 
 impl Default for TaffyTree {
@@ -292,6 +309,27 @@ where
         inputs: LayoutInput,
         #[cfg(feature = "block_layout")] block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
+        // Depth guard (see `DEFAULT_MAX_LAYOUT_DEPTH`): the layout algorithms
+        // recurse once per tree level on the native stack, and a stack
+        // overflow aborts the process uncatchably. Walk the ancestor chain
+        // iteratively (this must not recurse itself) and short-circuit a
+        // subtree that would recurse deeper than the configured bound.
+        {
+            let max = self.taffy.max_layout_depth;
+            let mut depth = 0usize;
+            let mut cursor = self.taffy.parents.get(node_id.into()).copied().flatten();
+            while let Some(parent) = cursor {
+                depth += 1;
+                if depth > max {
+                    break;
+                }
+                cursor = self.taffy.parents.get(parent.into()).copied().flatten();
+            }
+            if depth > max {
+                return LayoutOutput::from_outer_size(Size::ZERO);
+            }
+        }
+
         // If RunMode is PerformHiddenLayout then this indicates that an ancestor node is `Display::None`
         // and thus that we should lay out this node using hidden layout regardless of it's own display style.
         if inputs.run_mode == RunMode::PerformHiddenLayout {
@@ -612,7 +650,23 @@ impl<NodeContext> TaffyTree<NodeContext> {
             #[cfg(not(feature = "std"))]
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
+            max_layout_depth: DEFAULT_MAX_LAYOUT_DEPTH,
         }
+    }
+
+    /// Set the maximum ancestor-chain length to lay out before short-circuiting.
+    ///
+    /// A node whose ancestor chain reaches this length is given a zero size
+    /// instead of being laid out, so an arbitrarily deep tree cannot overflow
+    /// the stack. See [`DEFAULT_MAX_LAYOUT_DEPTH`].
+    pub fn set_max_layout_depth(&mut self, depth: usize) {
+        self.max_layout_depth = depth;
+    }
+
+    /// The configured maximum ancestor-chain length. See
+    /// [`TaffyTree::set_max_layout_depth`].
+    pub fn max_layout_depth(&self) -> usize {
+        self.max_layout_depth
     }
 
     /// Enable rounding of layout values. Rounding is enabled by default.
@@ -983,10 +1037,11 @@ impl<NodeContext> TaffyTree<NodeContext> {
         MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
     {
         let use_rounding = self.config.use_rounding;
+        let max_layout_depth = self.max_layout_depth;
         let mut taffy_view = TaffyView { taffy: self, measure_function };
         compute_root_layout(&mut taffy_view, node_id, available_space);
         if use_rounding {
-            round_layout(&mut taffy_view, node_id);
+            round_layout_with_max_depth(&mut taffy_view, node_id, max_layout_depth);
         }
         Ok(())
     }

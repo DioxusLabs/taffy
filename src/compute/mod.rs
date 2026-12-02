@@ -56,6 +56,7 @@ pub use self::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCal
 
 use crate::geometry::{Line, Point, Size};
 use crate::style::{AvailableSpace, ContainingBlockClaims, CoreStyle, Overflow, Position};
+use crate::tree::DEFAULT_MAX_LAYOUT_DEPTH;
 use crate::tree::{
     AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, Layout, LayoutInput, LayoutOutput, LayoutPartialTree,
     LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates, RequestedAxis, RoundTree, RunMode, SizingMode,
@@ -376,10 +377,32 @@ where
 /// In order to prevent innacuracies caused by rounding already-rounded values, we read from `unrounded_layout`
 /// and write to `final_layout`.
 pub fn round_layout(tree: &mut impl RoundTree, node_id: NodeId) {
-    return round_layout_inner(tree, node_id, 0.0, 0.0);
+    round_layout_with_max_depth(tree, node_id, DEFAULT_MAX_LAYOUT_DEPTH)
+}
 
-    /// Recursive function to apply rounding to all descendents
-    fn round_layout_inner(tree: &mut impl RoundTree, node_id: NodeId, cumulative_x: f32, cumulative_y: f32) {
+/// [`round_layout`] with an explicit recursion bound, so a tree that overrode
+/// [`DEFAULT_MAX_LAYOUT_DEPTH`] rounding uses the same bound as its layout pass.
+pub fn round_layout_with_max_depth(tree: &mut impl RoundTree, node_id: NodeId, max_depth: usize) {
+    return round_layout_inner(tree, node_id, 0.0, 0.0, 0, max_depth);
+
+    /// Recursive function to apply rounding to all descendents.
+    ///
+    /// `depth` bounds the recursion: this walk is per-level on the native stack,
+    /// so a deeply nested tree would overflow it (see [`DEFAULT_MAX_LAYOUT_DEPTH`]).
+    /// Past the bound the subtree’s layout values are left unrounded rather than
+    /// aborting the process; layout itself has already been short-circuited by
+    /// the same bound, so the unrounded values are zero-sized anyway.
+    fn round_layout_inner(
+        tree: &mut impl RoundTree,
+        node_id: NodeId,
+        cumulative_x: f32,
+        cumulative_y: f32,
+        depth: usize,
+        max_depth: usize,
+    ) {
+        if depth > max_depth {
+            return;
+        }
         let unrounded_layout = tree.get_unrounded_layout(node_id);
         let mut layout = unrounded_layout;
 
@@ -425,7 +448,7 @@ pub fn round_layout(tree: &mut impl RoundTree, node_id: NodeId) {
         for index in 0..child_count {
             let child = tree.get_child_id(node_id, index);
             if !tree.is_out_of_flow(child) {
-                round_layout_inner(tree, child, cumulative_x, cumulative_y);
+                round_layout_inner(tree, child, cumulative_x, cumulative_y, depth + 1, max_depth);
             }
         }
 
@@ -433,7 +456,7 @@ pub fn round_layout(tree: &mut impl RoundTree, node_id: NodeId) {
         let hoisted_count = tree.hoisted_child_count(node_id);
         for index in 0..hoisted_count {
             let child = tree.get_hoisted_child_id(node_id, index);
-            round_layout_inner(tree, child, cumulative_x, cumulative_y);
+            round_layout_inner(tree, child, cumulative_x, cumulative_y, depth + 1, max_depth);
         }
     }
 

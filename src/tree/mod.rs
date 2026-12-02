@@ -34,6 +34,6 @@ pub use traits::LayoutBlockContainer;
 #[cfg(feature = "taffy_tree")]
 mod taffy_tree;
 #[cfg(feature = "taffy_tree")]
-pub use taffy_tree::{TaffyError, TaffyResult, TaffyTree};
+pub use taffy_tree::{DEFAULT_MAX_LAYOUT_DEPTH, TaffyError, TaffyResult, TaffyTree};
 
 pub use layout::DetailedLayoutInfo;
