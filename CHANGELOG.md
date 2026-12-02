@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Block: preserve adjoining margins and collapse-through behavior when measuring a known-size child, so the parent's measured height matches full layout.
+
 ## 0.16.1
 
 ### Fixed
