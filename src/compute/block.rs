@@ -415,6 +415,50 @@ struct BlockItem {
     oof_candidates: OofCandidates,
 }
 
+#[derive(Clone, Copy)]
+struct BlockMarginCollapse {
+    children_margins_adjoin_own_edges: Line<bool>,
+    allows_collapse_through: bool,
+}
+
+fn try_compute_block_size(
+    tree: &impl LayoutPartialTree,
+    inputs: LayoutInput,
+    known_dimensions: Size<Option<f32>>,
+    raw_margin: Rect<LengthPercentageAuto>,
+    margin_collapse: BlockMarginCollapse,
+) -> Option<LayoutOutput> {
+    if inputs.run_mode != RunMode::ComputeSize {
+        return None;
+    }
+
+    let width = known_dimensions.width?;
+    if inputs.axis == RequestedAxis::Horizontal {
+        return Some(LayoutOutput::from_outer_size(Size { width, height: known_dimensions.height.unwrap_or(0.0) }));
+    }
+
+    let height = known_dimensions.height?;
+    // Block parents need their children's margin struts and collapse-through state to size themselves.
+    // A fixed size alone does not determine either when margins can collapse with or through children.
+    if margin_collapse.children_margins_adjoin_own_edges != Line::FALSE
+        || (margin_collapse.allows_collapse_through && height == 0.0)
+    {
+        return None;
+    }
+
+    let resolve_margin = |margin: LengthPercentageAuto| {
+        CollapsibleMarginSet::from_margin(
+            margin.resolve_or_zero(inputs.parent_size.width, |val, basis| tree.calc(val, basis)),
+        )
+    };
+    Some(LayoutOutput {
+        size: Size { width, height },
+        top_margin: resolve_margin(raw_margin.top),
+        bottom_margin: resolve_margin(raw_margin.bottom),
+        ..LayoutOutput::DEFAULT
+    })
+}
+
 /// Computes the layout of [`LayoutPartialTree`] according to the block layout algorithm
 pub fn compute_block_layout(
     tree: &mut impl LayoutBlockContainer,
@@ -422,7 +466,7 @@ pub fn compute_block_layout(
     inputs: LayoutInput,
     block_ctx: Option<&mut BlockContext<'_>>,
 ) -> LayoutOutput {
-    let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
+    let LayoutInput { known_dimensions, parent_size, vertical_margins_are_collapsible, .. } = inputs;
     let style = tree.get_block_container_style(node_id);
 
     // Pull these out earlier to avoid borrowing issues
@@ -439,7 +483,27 @@ pub fn compute_block_layout(
     let aspect_ratio = style.aspect_ratio();
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    let raw_margin = style.margin();
     let padding_border_size = (padding + border).sum_axes();
+
+    // Children can adjoin a block edge only in the same formatting context and without an intervening border or padding.
+    let shares_margins_with_children = !establishes_new_bfc && !style.position().is_out_of_flow();
+    let margin_collapse = BlockMarginCollapse {
+        children_margins_adjoin_own_edges: Line {
+            start: vertical_margins_are_collapsible.start
+                && shares_margins_with_children
+                && padding.top == 0.0
+                && border.top == 0.0,
+            end: vertical_margins_are_collapsible.end
+                && shares_margins_with_children
+                && padding.bottom == 0.0
+                && border.bottom == 0.0,
+        },
+        allows_collapse_through: style.is_block()
+            && shares_margins_with_children
+            && block_ctx.as_ref().is_some_and(|ctx| !ctx.is_bfc_root())
+            && !(padding.top > 0.0 || padding.bottom > 0.0 || border.top > 0.0 || border.bottom > 0.0),
+    };
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
@@ -475,19 +539,10 @@ pub fn compute_block_layout(
     let styled_based_known_dimensions =
         known_dimensions.or(min_max_definite_size).or(clamped_style_size).maybe_max(padding_border_size);
 
-    // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
-    // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
-        if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            return LayoutOutput::from_outer_size(Size { width, height });
-        }
-
-        // We can also short-circuit if the width is known and only the width has been requested.
-        if inputs.axis == RequestedAxis::Horizontal {
-            if let Some(width) = styled_based_known_dimensions.width {
-                return LayoutOutput::from_outer_size(Size { width, height: 0.0 });
-            }
-        }
+    if let Some(output) =
+        try_compute_block_size(tree, inputs, styled_based_known_dimensions, raw_margin, margin_collapse)
+    {
+        return output;
     }
 
     // Unwrap the block formatting context if one was passed, or else create a new one
@@ -498,6 +553,7 @@ pub fn compute_block_layout(
             node_id,
             LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
             inherited_bfc,
+            margin_collapse,
         ),
         _ => {
             let mut root_bfc = BlockFormattingContext::new();
@@ -507,6 +563,7 @@ pub fn compute_block_layout(
                 node_id,
                 LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
                 &mut root_ctx,
+                margin_collapse,
             )
         }
     };
@@ -525,10 +582,9 @@ fn compute_inner(
     node_id: NodeId,
     inputs: LayoutInput,
     #[allow(unused_mut)] mut block_ctx: &mut BlockContext<'_>,
+    margin_collapse: BlockMarginCollapse,
 ) -> LayoutOutput {
-    let LayoutInput {
-        known_dimensions, parent_size, available_space, run_mode, vertical_margins_are_collapsible, ..
-    } = inputs;
+    let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
 
     let style = tree.get_block_container_style(node_id);
     let raw_padding = style.padding();
@@ -595,41 +651,16 @@ fn compute_inner(
     };
     let container_content_box_size = percentage_basis_dimensions.maybe_sub(content_box_inset.sum_axes());
 
-    let overflow = style.overflow();
-    let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
-    let establishes_new_bfc = is_scroll_container
-        || style.align_content().keyword != AlignContentKeyword::Normal
-        || style.contain().establishes_independent_formatting_context();
-
-    // Determine margin collapsing behaviour
-    //
-    // Whether a child's margins could collapse through each of this box's block-axis edges: the
-    // box does not establish a new BFC and has neither border nor padding on that side.
-    let children_margins_adjoin_own_edges = Line {
-        start: vertical_margins_are_collapsible.start
-            && !establishes_new_bfc
-            && !style.position().is_out_of_flow()
-            && padding.top == 0.0
-            && border.top == 0.0,
-        end: vertical_margins_are_collapsible.end
-            && !establishes_new_bfc
-            && !style.position().is_out_of_flow()
-            && padding.bottom == 0.0
-            && border.bottom == 0.0,
+    #[cfg(feature = "content_size")]
+    let is_scroll_container = {
+        let overflow = style.overflow();
+        overflow.x.is_scroll_container() || overflow.y.is_scroll_container()
     };
+    let children_margins_adjoin_own_edges = margin_collapse.children_margins_adjoin_own_edges;
     let own_margins_collapse_with_children = Line {
         start: children_margins_adjoin_own_edges.start,
         end: children_margins_adjoin_own_edges.end && size.height.is_none(),
     };
-    let has_styles_preventing_being_collapsed_through = !style.is_block()
-        || block_ctx.is_bfc_root()
-        || establishes_new_bfc
-        || style.position().is_out_of_flow()
-        || padding.top > 0.0
-        || padding.bottom > 0.0
-        || border.top > 0.0
-        || border.bottom > 0.0;
-
     let text_align = style.text_align();
     let align_content = style.align_content();
     let justify_items = style.justify_items();
@@ -646,14 +677,12 @@ fn compute_inner(
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
     });
 
-    // Short-circuit if computing size and both dimensions known
-    if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
-    }
-
-    // We can also short-circuit if the width is known and only the width has been requested.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
+    let known_outer_size = Size {
+        width: Some(container_outer_width),
+        height: known_dimensions.height.maybe_max(padding_border_size.height),
+    };
+    if let Some(output) = try_compute_block_size(tree, inputs, known_outer_size, raw_margin, margin_collapse) {
+        return output;
     }
 
     // Under `SizingMode::ContentSize` the container's own `height`/`min-height` are ignored,
@@ -707,7 +736,7 @@ fn compute_inner(
     // Root BFCs contain floats: the content height extends to the bottom margin edge of any
     // floated descendant, and the container's bottom padding and border sit below that
     #[cfg(feature = "float_layout")]
-    if block_ctx.is_bfc_root() || establishes_new_bfc {
+    if block_ctx.is_bfc_root() {
         intrinsic_outer_height = intrinsic_outer_height
             .max(block_ctx.floated_content_height_contribution() + resolved_content_box_inset.bottom);
     }
@@ -795,7 +824,7 @@ fn compute_inner(
     // is zero, so `height`/`min-height`/`max-height` are judged by the height they resolve to
     // (e.g. `height: 1px; max-height: 0` collapses, `min-height: 1%` under an auto-height
     // parent collapses) rather than by their computed values.
-    let can_be_collapsed_through = !has_styles_preventing_being_collapsed_through
+    let can_be_collapsed_through = margin_collapse.allows_collapse_through
         && container_outer_height == 0.0
         && all_in_flow_children_can_be_collapsed_through;
 

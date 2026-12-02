@@ -6,6 +6,7 @@
 
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
+- Block: preserve adjoining margins and collapse-through behavior when measuring a known-size child, so the parent's measured height matches full layout.
 
 ## 0.16.1
 
