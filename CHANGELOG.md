@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `TaffyTree::set_max_layout_depth` and `TaffyTree::max_layout_depth`, plus the `DEFAULT_MAX_LAYOUT_DEPTH` constant, bound how deep the layout algorithms and `round_layout` will recurse. A node whose ancestor chain reaches the bound is short-circuited to a zero size instead of recursing further.
+- `round_layout_with_max_depth` is `round_layout` with an explicit recursion bound, so a consumer that overrides the per-tree depth uses the same bound when rounding.
+
+### Fixed
+
+- Layout no longer overflows the stack on deeply nested trees. Both the block layout walk and `round_layout` recurse once per tree level on the native stack, and a chain of nested block containers aborted the process at roughly 3000 levels on an 8 MiB stack (a stack overflow is not catchable, so there was no way for an embedder to recover). The default bound of 512 keeps both walks well inside a default stack; layout now completes at any depth (verified to 100,000 levels). Trees within the bound are unaffected.
+
 ## 0.16.1
 
 ### Fixed
