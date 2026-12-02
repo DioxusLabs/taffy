@@ -1,0 +1,21 @@
+<test name="absolute_flex_intrinsic_width_includes_negative_margin__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="block" box-sizing="content-box" direction="rtl" position="absolute" width="960px">
+      <div display="block" box-sizing="content-box" direction="rtl" position="relative">
+        <div box-sizing="content-box" direction="rtl" position="absolute">
+          <div box-sizing="content-box" direction="rtl" position="relative" margin-left="-2px" padding-left="5px" border-right="1px"/>
+        </div>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="960" height="0">
+      <node x="0" y="0" width="960" height="0">
+        <node x="956" y="0" width="4" height="0">
+          <node x="-2" y="0" width="6" height="0"/>
+        </node>
+      </node>
+    </node>
+  </expectations>
+</test>
