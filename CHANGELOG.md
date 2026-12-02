@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Grid: include intrinsic track sizing reruns when measuring a grid's height without laying it out.
+
 ## 0.16.1
 
 ### Fixed
