@@ -374,7 +374,11 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_>;
 
-    /// Compute the specified node's size or full layout given the specified constraints
+    /// Compute the specified node's size or full layout given the specified constraints.
+    ///
+    /// A block using an inherited `block_ctx` may depend on preceding floats and register
+    /// descendant floats in that context. Do not reuse a cached output for such computations
+    /// unless the cache accounts for the incoming float state and replays those effects.
     #[cfg(feature = "block_layout")]
     fn compute_block_child_layout(
         &mut self,
