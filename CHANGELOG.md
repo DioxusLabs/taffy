@@ -23,6 +23,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Fix premature wrapping and overlap of floats when their containing block extends beyond its block formatting context.
 - Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
 - `TaffyTree::dirty()` recognizes completed shared-float layouts even when their results cannot be cached.
+- Added `compute_block_layout_with_shared_floats`, so custom trees that know no floats are in play can keep block size-only shortcuts.
 
 ## 0.16.1
 
