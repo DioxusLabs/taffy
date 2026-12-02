@@ -480,7 +480,7 @@ fn try_compute_block_size(
 
     let size = Size { width, height };
     if inputs.vertical_margins_are_collapsible == Line::FALSE && !margin_collapse.allows_collapse_through {
-        // The caller has no adjoining margins to consume. Keep this result scalar-cacheable.
+        // The caller does not collapse this block's margins, so they need not be returned.
         return Some(LayoutOutput::from_outer_size(size));
     }
 
@@ -725,6 +725,13 @@ fn compute_inner(
     ) {
         return output;
     }
+    // When only the top margin strut is needed from the children, the traversal can stop at the
+    // first in-flow child that ends collapsing with this block's top margin.
+    let stop_once_top_margin_resolved = run_mode == RunMode::ComputeSize
+        && known_outer_size.height.is_some_and(|height| {
+            !(margin_collapse.allows_collapse_through && height == 0.0)
+                && !margin_collapse.bottom_margin_collapses_with_children(height, min_size.height)
+        });
 
     // Under `SizingMode::ContentSize` the container's own `height`/`min-height` are ignored,
     // so they cannot serve as the percentage basis for children either
@@ -772,6 +779,7 @@ fn compute_inner(
         #[cfg(feature = "content_size")]
         is_scroll_container,
         block_ctx,
+        stop_once_top_margin_resolved,
     );
 
     // Root BFCs contain floats: the content height extends to the bottom margin edge of any
@@ -1309,6 +1317,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     children_margins_adjoin_own_edges: Line<bool>,
     #[cfg(feature = "content_size")] is_scroll_container: bool,
     block_ctx: &mut BlockContext<'_>,
+    stop_once_top_margin_resolved: bool,
 ) -> (Rect<f32>, f32, CollapsibleMarginSet, CollapsibleMarginSet, Option<f32>) {
     // Resolve container_inner_width for sizing child nodes using initial content_box_inset
     let container_inner_width = (container_outer_width - resolved_content_box_inset.horizontal_axis_sum()).max(0.0);
@@ -2032,6 +2041,9 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                 // so floats placed before this point no longer force clearance
                 #[cfg(feature = "float_layout")]
                 block_ctx.commit_strut();
+            }
+            if stop_once_top_margin_resolved && !is_collapsing_with_first_margin_set {
+                break;
             }
         }
     }

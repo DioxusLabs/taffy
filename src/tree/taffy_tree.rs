@@ -1158,6 +1158,42 @@ mod tests {
                 assert_eq!(output.bottom_margin, CollapsibleMarginSet::from_margin(-2.0));
             }
         }
+
+        #[test]
+        fn block_measurement_stops_after_top_margin_is_resolved() {
+            let mut tree = TaffyTree::new();
+            let first = tree.new_leaf(block(length(5.0), 20.0, 0.0)).unwrap();
+            let second = tree.new_leaf(block(length(5.0), 30.0, 0.0)).unwrap();
+            let node = tree.new_with_children(block(length(10.0), 3.0, -2.0), &[first, second]).unwrap();
+            let measured_nodes = core::cell::RefCell::new(Vec::new());
+            let mut view = TaffyView {
+                taffy: &mut tree,
+                measure_function: |inputs, node_id, _: Option<&mut ()>, style: &Style| {
+                    measured_nodes.borrow_mut().push(node_id);
+                    compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO)
+                },
+            };
+            let mut compute = |run_mode| {
+                let mut bfc = BlockFormattingContext::new();
+                let mut root_ctx = bfc.root_block_context();
+                let mut child_ctx = root_ctx.sub_context(0.0, FloatInsets::ZERO);
+                let inputs = LayoutInput {
+                    run_mode,
+                    known_dimensions: Size { width: Some(100.0), height: Some(10.0) },
+                    vertical_margins_are_collapsible: Line::TRUE,
+                    ..LayoutInput::HIDDEN
+                };
+                compute_block_layout(&mut view, node, inputs, Some(&mut child_ctx))
+            };
+
+            let measured = compute(RunMode::ComputeSize);
+            assert!(!measured_nodes.borrow().contains(&second), "later children cannot affect the top margin");
+            let layout = compute(RunMode::PerformLayout);
+            assert_eq!(layout.top_margin, CollapsibleMarginSet::from_margin(20.0));
+            assert_eq!(measured.size, layout.size);
+            assert_eq!(measured.top_margin, layout.top_margin);
+            assert_eq!(measured.bottom_margin, layout.bottom_margin);
+        }
     }
 
     fn size_measure_function(
