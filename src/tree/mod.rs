@@ -33,6 +33,8 @@ pub use traits::LayoutBlockContainer;
 
 #[cfg(feature = "taffy_tree")]
 mod taffy_tree;
+#[cfg(all(test, feature = "grid", feature = "taffy_tree"))]
+pub(crate) use taffy_tree::TaffyView;
 #[cfg(feature = "taffy_tree")]
 pub use taffy_tree::{TaffyError, TaffyResult, TaffyTree};
 
