@@ -5,6 +5,7 @@
 ### Fixed
 
 - Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
+- `TaffyTree::dirty()` recognizes completed shared-float layouts even when their results cannot be cached.
 
 ## 0.16.1
 
