@@ -416,6 +416,7 @@ struct BlockItem {
 }
 
 #[inline]
+/// Whether styles on a block establish an independent formatting context.
 pub(crate) fn establishes_new_bfc(style: &impl BlockContainerStyle) -> bool {
     let overflow = style.overflow();
     // Non-normal align-content and layout/paint containment create independent formatting contexts.
@@ -434,13 +435,25 @@ pub fn compute_block_layout(
     inputs: LayoutInput,
     block_ctx: Option<&mut BlockContext<'_>>,
 ) -> LayoutOutput {
+    compute_block_layout_with_shared_floats(tree, node_id, inputs, block_ctx, true)
+}
+
+/// Compute block layout, retaining shortcuts when the caller knows no floats are shared.
+pub(crate) fn compute_block_layout_with_shared_floats(
+    tree: &mut impl LayoutBlockContainer,
+    node_id: NodeId,
+    inputs: LayoutInput,
+    block_ctx: Option<&mut BlockContext<'_>>,
+    may_share_floats: bool,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
     let style = tree.get_block_container_style(node_id);
 
     // Pull these out earlier to avoid borrowing issues
     let establishes_new_bfc = establishes_new_bfc(&style);
     // Even a fully sized block can place floats that affect other boxes in its inherited BFC.
-    let can_skip_children = !cfg!(feature = "float_layout") || block_ctx.is_none() || establishes_new_bfc;
+    let can_skip_children =
+        !cfg!(feature = "float_layout") || !may_share_floats || block_ctx.is_none() || establishes_new_bfc;
     let contain = style.contain();
     let aspect_ratio = style.aspect_ratio();
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
