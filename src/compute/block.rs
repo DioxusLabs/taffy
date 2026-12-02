@@ -438,8 +438,12 @@ pub fn compute_block_layout(
     compute_block_layout_with_shared_floats(tree, node_id, inputs, block_ctx, true)
 }
 
-/// Compute block layout, retaining shortcuts when the caller knows no floats are shared.
-pub(crate) fn compute_block_layout_with_shared_floats(
+/// Computes block layout like [`compute_block_layout`], with the caller deciding whether floats may be in play.
+///
+/// Pass `may_share_floats = false` only when `block_ctx` holds no floats that can affect this node and
+/// its subtree places no floats into `block_ctx`. This keeps the size-only shortcuts for fixed-size blocks.
+/// [`compute_block_layout`] passes `true`.
+pub fn compute_block_layout_with_shared_floats(
     tree: &mut impl LayoutBlockContainer,
     node_id: NodeId,
     inputs: LayoutInput,
