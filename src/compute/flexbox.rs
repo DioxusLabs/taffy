@@ -2550,6 +2550,7 @@ fn determine_container_cross_size(
     total_line_cross_size
 }
 
+/// Resolve the used outer cross size for both size-only measurement and full layout.
 #[inline]
 fn resolve_outer_cross_size(size: f32, min_size: Option<f32>, max_size: Option<f32>, padding_border_sum: f32) -> f32 {
     size.maybe_clamp(min_size, max_size).max(padding_border_sum)
