@@ -111,7 +111,9 @@ pub use crate::compute::{
 };
 #[cfg(feature = "block_layout")]
 #[doc(inline)]
-pub use crate::compute::{compute_block_align_content_offset, compute_block_layout};
+pub use crate::compute::{
+    compute_block_align_content_offset, compute_block_layout, compute_block_layout_with_shared_floats,
+};
 #[doc(inline)]
 pub use crate::style::Style;
 #[cfg(feature = "taffy_tree")]

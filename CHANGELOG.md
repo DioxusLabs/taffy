@@ -8,6 +8,7 @@
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 - Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
 - `TaffyTree::dirty()` recognizes completed shared-float layouts even when their results cannot be cached.
+- Added `compute_block_layout_with_shared_floats`, so custom trees that know no floats are in play can keep block size-only shortcuts.
 
 ## 0.16.1
 
