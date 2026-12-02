@@ -39,6 +39,8 @@ mod alignment;
 mod explicit_grid;
 mod implicit_grid;
 mod placement;
+#[cfg(all(test, feature = "taffy_tree"))]
+mod tests;
 mod track_sizing;
 mod types;
 mod util;
@@ -224,6 +226,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     inputs: LayoutInput,
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
+    let size_only = run_mode == RunMode::ComputeSize;
 
     let style = tree.get_grid_container_style(node);
     let constants = compute_container_constants(tree, &style, inputs);
@@ -265,7 +268,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
     // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
+    if size_only {
         if let Size { width: Some(width), height: Some(height) } = outer_node_size {
             return LayoutOutput::from_outer_size(Size { width, height });
         }
@@ -438,10 +441,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
 
-    // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
-    // measuring the height of every item), as column sizing is not re-run when only computing the container's size.
-    // Note: the short-circuit above has already handled the case where the container's width is known.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
+    // Keep width-only measurements from recursively sizing rows in nested grids. This is
+    // an approximation when the final row sizes would change a column contribution.
+    if size_only && inputs.axis == RequestedAxis::Horizontal {
         let width = (initial_column_sum + content_box_inset.horizontal_axis_sum())
             .maybe_clamp(min_size.width, max_size.width)
             .max(padding_border_size.width);
@@ -492,8 +494,15 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         height: f32_max(0.0, container_border_box.height - content_box_inset.vertical_axis_sum()),
     };
 
-    // If only the container's size has been requested
-    if run_mode == RunMode::ComputeSize {
+    let has_percentage_column = columns.iter().any(|track| track.uses_percentage());
+    let has_percentage_row = rows.iter().any(|track| track.uses_percentage());
+    let parent_width_indefinite = outer_node_size.width.is_none();
+    let parent_height_indefinite = outer_node_size.height.is_none();
+    let needs_intrinsic_width =
+        inputs.axis != RequestedAxis::Vertical && parent_width_indefinite && !has_percentage_column;
+    let needs_intrinsic_height = parent_height_indefinite && !has_percentage_row;
+    // Definite dimensions and dimensions with cyclic percentage tracks keep their initial sizes.
+    if size_only && !needs_intrinsic_width && !needs_intrinsic_height {
         return LayoutOutput::from_outer_size(container_border_box);
     }
 
@@ -508,9 +517,6 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let mut rerun_column_sizing;
     let mut intrinsic_column_contribution_changed = false;
 
-    let has_percentage_column = columns.iter().any(|track| track.uses_percentage());
-    let has_percentage_row = rows.iter().any(|track| track.uses_percentage());
-    let parent_width_indefinite = outer_node_size.width.is_none();
     rerun_column_sizing = parent_width_indefinite && has_percentage_column;
 
     if !rerun_column_sizing {
@@ -553,8 +559,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     //   - The grid container's height was initially indefinite and there are any rows with percentage track sizing functions
     //   - Column sizing was re-run and any grid item crossing an intrinsically sized track's min content contribution height has changed
     // TODO: Only rerun sizing for tracks that actually require it rather than for all tracks if any need it.
-    let parent_height_indefinite = outer_node_size.height.is_none();
-    let mut rerun_row_sizing = parent_height_indefinite && has_percentage_row;
+    let needs_final_rows = !size_only || needs_intrinsic_height;
+    let mut rerun_row_sizing = needs_final_rows && parent_height_indefinite && has_percentage_row;
     let mut intrinsic_row_contribution_changed = false;
 
     if rerun_row_sizing {
@@ -587,7 +593,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
         // The column widths may have changed, so the items' intrinsic height contributions need to be recomputed
         // (unless row sizing is being re-run anyway, in which case the caches have already been cleared).
-        if !rerun_row_sizing {
+        if needs_final_rows && !rerun_row_sizing {
             // Note: every item must be visited (no short-circuiting) as the closure updates each item's caches
             intrinsic_row_contribution_changed =
                 items.iter_mut().filter(|item| item.crosses_intrinsic_row).fold(false, |any_changed, item| {
@@ -662,8 +668,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     }
 
-    // If only the container's size has been requested
-    if run_mode == RunMode::ComputeSize {
+    // Size-only requests still need any reruns that change the container's size, but not final placement.
+    if size_only {
         return LayoutOutput::from_outer_size(container_border_box);
     }
 
