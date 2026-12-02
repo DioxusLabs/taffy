@@ -22,6 +22,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 - Fix premature wrapping and overlap of floats when their containing block extends beyond its block formatting context.
 - Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
+- `TaffyTree::dirty()` recognizes completed shared-float layouts even when their results cannot be cached.
 
 ## 0.16.1
 
