@@ -7,6 +7,7 @@
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 - Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
+- `TaffyTree::dirty()` recognizes completed shared-float layouts even when their results cannot be cached.
 
 ## 0.16.1
 
