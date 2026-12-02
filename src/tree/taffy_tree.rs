@@ -9,6 +9,8 @@ use slotmap::{DefaultKey, SlotMap};
 
 #[cfg(feature = "block_layout")]
 use crate::block::BlockContext;
+#[cfg(all(feature = "block_layout", feature = "float_layout"))]
+use crate::block::establishes_new_bfc;
 use crate::geometry::Size;
 use crate::style::{AvailableSpace, Display, Style};
 use crate::sys::DefaultCheapStr;
@@ -17,6 +19,8 @@ use crate::tree::{
     RoundTree, RunMode, TraversePartialTree, TraverseTree,
 };
 use crate::util::debug::{debug_log, debug_log_node};
+#[cfg(all(feature = "block_layout", feature = "float_layout"))]
+use crate::util::debug::{debug_pop_node, debug_push_node};
 use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_with_capacity};
 
 use crate::CacheTree;
@@ -109,6 +113,10 @@ struct NodeData {
     /// Whether the node has context data associated with it or not
     pub(crate) has_context: bool,
 
+    /// Whether layout ran without a cache entry because it shared its parent's float context.
+    #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+    used_shared_float_context: bool,
+
     /// Out-of-flow (absolute/fixed) boxes whose containing block is this node,
     /// as recorded by the out-of-flow positioning pass
     pub(crate) hoisted_children: ChildrenVec<NodeId>,
@@ -130,6 +138,8 @@ impl NodeData {
             unrounded_layout: Layout::new(),
             final_layout: Layout::new(),
             has_context: false,
+            #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+            used_shared_float_context: false,
             hoisted_children: new_const_children_vec(),
             detailed_layout_info: DetailedLayoutInfo::None,
         }
@@ -141,7 +151,20 @@ impl NodeData {
     /// If the node was already marked as dirty, returns true
     #[inline]
     pub fn mark_dirty(&mut self) -> ClearState {
-        self.cache.clear()
+        let state = self.cache.clear();
+        #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+        if core::mem::take(&mut self.used_shared_float_context) {
+            return ClearState::Cleared;
+        }
+        state
+    }
+
+    fn is_dirty(&self) -> bool {
+        #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+        if self.used_shared_float_context {
+            return false;
+        }
+        self.cache.is_empty()
     }
 }
 
@@ -224,7 +247,7 @@ impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.nodes[node_id.into()].cache.clear();
+        self.nodes[node_id.into()].mark_dirty();
     }
 }
 
@@ -303,12 +326,13 @@ where
             return compute_hidden_layout(self, node_id);
         }
 
-        // We run the following wrapped in "compute_cached_layout", which will check the cache for an entry matching the node and inputs and:
-        //   - Return that entry if exists
-        //   - Else call the passed closure (below) to compute the result
-        //
-        // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+        #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+        let uses_shared_float_context = block_ctx.is_some() && {
+            let style = &self.taffy.nodes[node_id.into()].style;
+            style.display == Display::Block && self.child_count(node_id) > 0 && !establishes_new_bfc(style)
+        };
+
+        let compute = |tree: &mut Self, node_id: NodeId, inputs: LayoutInput| {
             let display_mode = tree.taffy.nodes[node_id.into()].style.display;
             let has_children = tree.child_count(node_id) > 0;
 
@@ -345,7 +369,28 @@ where
             }
 
             output
-        })
+        };
+
+        #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+        if uses_shared_float_context {
+            // Layout can depend on preceding floats and can register descendant floats. Neither
+            // the float state nor its mutations are captured by the cache.
+            debug_push_node!(node_id);
+            let output = compute(self, node_id, inputs);
+            debug_log!("RESULT", dbg:output.size);
+            debug_pop_node!();
+
+            let node = &mut self.taffy.nodes[node_id.into()];
+            if inputs.run_mode == RunMode::PerformLayout {
+                // Descendant layouts no longer match a previous independently cached layout.
+                node.cache.clear();
+            }
+            // An empty cache must not stop dirty propagation through this block.
+            node.used_shared_float_context = true;
+            return output;
+        }
+
+        compute_cached_layout(self, node_id, inputs, compute)
     }
 }
 
@@ -462,7 +507,7 @@ where
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
-        self.taffy.nodes[node_id.into()].cache.clear();
+        self.taffy.cache_clear(node_id);
     }
 }
 
@@ -969,7 +1014,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Indicates whether the layout of this node needs to be recomputed
     #[inline]
     pub fn dirty(&self, node: NodeId) -> TaffyResult<bool> {
-        Ok(self.nodes[node.into()].cache.is_empty())
+        Ok(self.nodes[node.into()].is_dirty())
     }
 
     /// Updates the stored layout of the provided `node` and its children
@@ -1036,6 +1081,106 @@ mod tests {
                 known_dimensions.unwrap_or(node_context.cloned().unwrap_or(Size::ZERO))
             },
         )
+    }
+
+    #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+    #[test]
+    fn nested_float_size_matches_full_layout_with_warm_children() {
+        use crate::geometry::Line;
+        use crate::{Float, RequestedAxis, SizingMode};
+
+        for (display, expected_height) in [(Display::Block, 30.0), (Display::FlowRoot, 10.0)] {
+            for run_mode in [RunMode::ComputeSize, RunMode::PerformLayout] {
+                let mut tree = TaffyTree::<()>::new();
+                tree.disable_rounding();
+                let float_child = tree
+                    .new_leaf(Style {
+                        display: Display::Block,
+                        size: Size { width: length(5.0), height: length(5.0) },
+                        ..Style::DEFAULT
+                    })
+                    .unwrap();
+                let float = tree
+                    .new_with_children(
+                        Style {
+                            display: Display::Block,
+                            float: Float::Left,
+                            size: Size { width: length(20.0), height: length(30.0) },
+                            ..Style::DEFAULT
+                        },
+                        &[float_child],
+                    )
+                    .unwrap();
+                let nested = tree
+                    .new_with_children(
+                        Style { display, size: Size { width: auto(), height: length(10.0) }, ..Style::DEFAULT },
+                        &[float],
+                    )
+                    .unwrap();
+                let root =
+                    tree.new_with_children(Style { display: Display::Block, ..Style::DEFAULT }, &[nested]).unwrap();
+                let inputs = LayoutInput {
+                    run_mode,
+                    sizing_mode: SizingMode::InherentSize,
+                    axis: RequestedAxis::Both,
+                    known_dimensions: Size { width: Some(100.0), height: None },
+                    known_dimensions_are_definite: Size { width: true, height: true },
+                    parent_size: Size::NONE,
+                    available_space: Size::MAX_CONTENT,
+                    vertical_margins_are_collapsible: Line::FALSE,
+                };
+                let expected = Size { width: 100.0, height: expected_height };
+
+                assert_eq!(
+                    tree.as_layout_tree().compute_child_layout(root, inputs).size,
+                    expected,
+                    "{display:?}, {run_mode:?} (cold)"
+                );
+                let expected_child_size =
+                    if run_mode == RunMode::PerformLayout { Size { width: 5.0, height: 5.0 } } else { Size::ZERO };
+                assert_eq!(tree.layout(float_child).unwrap().size, expected_child_size);
+                tree.mark_dirty(root).unwrap();
+                assert_eq!(
+                    tree.as_layout_tree().compute_child_layout(root, inputs).size,
+                    expected,
+                    "{display:?}, {run_mode:?} (warm)"
+                );
+            }
+        }
+    }
+
+    #[cfg(all(feature = "block_layout", feature = "float_layout"))]
+    #[test]
+    fn changing_nested_float_invalidates_the_formatting_context_root() {
+        use crate::Float;
+
+        let mut tree = TaffyTree::<()>::new();
+        let block = Style { display: Display::Block, ..Style::DEFAULT };
+        let float_style = |height| Style {
+            display: Display::Block,
+            float: Float::Left,
+            size: Size { width: length(20.0), height: length(height) },
+            ..Style::DEFAULT
+        };
+        let float = tree.new_leaf(float_style(30.0)).unwrap();
+        let nested = tree
+            .new_with_children(Style { size: Size { width: auto(), height: length(10.0) }, ..block.clone() }, &[float])
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style { display: Display::FlowRoot, size: Size { width: length(100.0), height: auto() }, ..block },
+                &[nested],
+            )
+            .unwrap();
+
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(root).unwrap().size.height, 30.0);
+        assert!(!tree.dirty(nested).unwrap());
+
+        tree.set_style(float, float_style(50.0)).unwrap();
+        assert!(tree.dirty(root).unwrap());
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(root).unwrap().size.height, 50.0);
     }
 
     #[test]

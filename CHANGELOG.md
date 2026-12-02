@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Block/float: register floats inside nested blocks during size-only and incremental layout, so they still affect the shared formatting context.
+
 ## 0.16.1
 
 ### Fixed
