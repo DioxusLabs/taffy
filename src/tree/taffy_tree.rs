@@ -1121,6 +1121,43 @@ mod tests {
                 assert_eq!(measured.bottom_margin, layout.bottom_margin, "known width: {width:?}");
             }
         }
+
+        #[test]
+        fn block_measurement_skips_descendants_when_margins_cannot_adjoin() {
+            for (height, min_height) in [(length(10.0), auto()), (auto(), length(10.0))] {
+                let mut tree = TaffyTree::new();
+                let inner = tree.new_leaf(block(auto(), 20.0, -7.0)).unwrap();
+                let node = tree
+                    .new_with_children(
+                        Style {
+                            min_size: Size { width: auto(), height: min_height },
+                            padding: Rect { top: length(1.0), ..Rect::zero() },
+                            ..block(height, 3.0, -2.0)
+                        },
+                        &[inner],
+                    )
+                    .unwrap();
+                let mut view = TaffyView::<(), _> {
+                    taffy: &mut tree,
+                    measure_function: |_: LayoutInput, _: NodeId, _: Option<&mut ()>, _: &Style| {
+                        panic!("known size and non-adjoining margins should not require measuring the child")
+                    },
+                };
+                let mut bfc = BlockFormattingContext::new();
+                let mut root_ctx = bfc.root_block_context();
+                let mut child_ctx = root_ctx.sub_context(0.0, FloatInsets::ZERO);
+                let inputs = LayoutInput {
+                    run_mode: RunMode::ComputeSize,
+                    known_dimensions: Size { width: Some(100.0), height: Some(10.0) },
+                    vertical_margins_are_collapsible: Line::TRUE,
+                    ..LayoutInput::HIDDEN
+                };
+                let output = compute_block_layout(&mut view, node, inputs, Some(&mut child_ctx));
+                assert_eq!(output.size, Size { width: 100.0, height: 10.0 });
+                assert_eq!(output.top_margin, CollapsibleMarginSet::from_margin(3.0));
+                assert_eq!(output.bottom_margin, CollapsibleMarginSet::from_margin(-2.0));
+            }
+        }
     }
 
     fn size_measure_function(
