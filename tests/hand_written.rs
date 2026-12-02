@@ -14,6 +14,8 @@ mod hand_written {
     mod floats;
     mod grid_percentage_rerun;
     mod initial_containing_block;
+    #[cfg(feature = "block_layout")]
+    mod max_layout_depth;
     mod measure;
     mod min_max_overrides;
     mod negative_available_space;
