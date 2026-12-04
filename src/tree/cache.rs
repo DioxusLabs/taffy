@@ -27,10 +27,6 @@ const BOTH_SIGN_BITS_MASK: u64 = SIGN_BIT_1 | SIGN_BIT_2;
 /// Mask of excluding the sign bits (used when setting/getting the size excluding the packed bits)
 const NON_SIGN_BITS_MASK: u64 = !BOTH_SIGN_BITS_MASK;
 
-/// Mask which includes only the bits which encode the x-axis value that we can use to ignore the
-/// y-axis value when comparing a cache key.
-const X_AXIS_VALUE_MASK: u64 = (u32::MAX as u64) << 32;
-
 /// Pack `Option<f32>` into `u32`
 #[inline(always)]
 fn option_cache_key(input: Option<f32>) -> u32 {
@@ -91,16 +87,9 @@ struct CacheKey {
 
 impl CacheKey {
     #[inline(always)]
-    #[allow(dead_code)]
     /// Return the parent size with the extra bits that encode the requested axis masked out
     fn parent_size(&self) -> u64 {
         self.parent_size & NON_SIGN_BITS_MASK
-    }
-
-    /// Return the parent size with the extra bits that encode the requested axis masked out
-    /// And the y-axis value masked out
-    fn x_axis_parent_size(&self) -> u64 {
-        self.parent_size & (X_AXIS_VALUE_MASK & NON_SIGN_BITS_MASK)
     }
 
     /// Return the bits that encode the requested axis
@@ -283,7 +272,7 @@ impl Cache {
                     let Some(entry) = entry else { continue };
                     if entry.key.kd_available_space == key.kd_available_space
                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
-                        && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
+                        && entry.key.parent_size() == key.parent_size()
                         && entry.key.size_is_valid_for(&key)
                     {
                         let used = self.recently_used_entries.load(Ordering::Relaxed);
@@ -447,6 +436,22 @@ mod tests {
         carried_margin.top_margin = CollapsibleMarginSet::from_margin(10.0);
         cache.store(&input(2.0), carried_margin);
         assert_eq!(cache.get(&input(2.0)), None);
+    }
+
+    #[test]
+    fn intrinsic_width_cache_misses_when_parent_height_changes() {
+        let mut cache = Cache::new();
+        let initial = LayoutInput {
+            axis: RequestedAxis::Horizontal,
+            known_dimensions: Size::NONE,
+            parent_size: Size { width: Some(600.0), height: Some(200.0) },
+            ..input(60.0)
+        };
+        cache.store(&initial, output(200.0));
+        assert_eq!(cache.get(&initial), Some(output(200.0)));
+
+        let resized = LayoutInput { parent_size: Size { height: Some(100.0), ..initial.parent_size }, ..initial };
+        assert_eq!(cache.get(&resized), None);
     }
 
     #[test]
