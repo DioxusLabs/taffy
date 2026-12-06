@@ -678,6 +678,18 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Remove a specific node from the tree and drop it
     ///
     /// Returns the id of the node removed.
+    ///
+    /// # Performance
+    ///
+    /// If `node` has a parent, this scans that parent's child list and removes
+    /// every matching occurrence, which is O(number of siblings). Removing
+    /// many children individually can therefore take quadratic time in the
+    /// number of siblings.
+    ///
+    /// To delete an entire set of children, first detach them in one operation
+    /// with [`Self::remove_children_range`] or [`Self::set_children`], then call
+    /// this method for each node. Once detached, those calls no longer scan a
+    /// parent's child list.
     pub fn remove(&mut self, node: NodeId) -> TaffyResult<NodeId> {
         let key = node.into();
         if let Some(parent) = self.parents[key] {
@@ -767,6 +779,10 @@ impl<NodeContext> TaffyTree<NodeContext> {
     }
 
     /// Directly sets the `children` of the supplied `parent`
+    ///
+    /// Passing an empty slice detaches all current children in one operation.
+    /// This can be followed by [`Self::remove`] for each detached node when the
+    /// nodes should also be dropped from the tree.
     pub fn set_children(&mut self, parent: NodeId, children: &[NodeId]) -> TaffyResult<()> {
         let parent_key = parent.into();
 
@@ -796,6 +812,15 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Removes the `child` of the parent `node`
     ///
     /// The child is not removed from the tree entirely, it is simply no longer attached to its previous parent.
+    ///
+    /// # Performance
+    ///
+    /// This searches for the child by position and then removes it with
+    /// [`Self::remove_child_at_index`]. Both the search and shifting the
+    /// following siblings make the cost dependent on the child list length.
+    /// If the index is already known, use [`Self::remove_child_at_index`]
+    /// directly. To detach many children, prefer
+    /// [`Self::remove_children_range`].
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) -> TaffyResult<NodeId> {
         let index = self.children[parent.into()].iter().position(|n| *n == child).unwrap();
         self.remove_child_at_index(parent, index)
@@ -804,6 +829,13 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Removes the child at the given `index` from the `parent`
     ///
     /// The child is not removed from the tree entirely, it is simply no longer attached to its previous parent.
+    ///
+    /// # Performance
+    ///
+    /// Children after `index` are shifted to preserve order, so removal near
+    /// the start of a long child list is more expensive than removal near the
+    /// end. Removing children from the end towards the start avoids repeated
+    /// shifts. For bulk detachment, use [`Self::remove_children_range`].
     pub fn remove_child_at_index(&mut self, parent: NodeId, child_index: usize) -> TaffyResult<NodeId> {
         let parent_key = parent.into();
         let child_count = self.children[parent_key].len();
@@ -822,6 +854,10 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Removes children at the given range from the `parent`
     ///
     /// Children are not removed from the tree entirely, they are simply no longer attached to their previous parent.
+    ///
+    /// This detaches a contiguous range with one parent-dirtying operation.
+    /// Use `..` to detach all children, then call [`Self::remove`] for each
+    /// detached node that should also be dropped.
     ///
     /// Function will panic if given range is invalid. See [`core::slice::range`]
     pub fn remove_children_range<R>(&mut self, parent: NodeId, range: R) -> TaffyResult<()>
