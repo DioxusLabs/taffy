@@ -14206,6 +14206,66 @@ mod flex {
     }
 
     #[test]
+    fn flex_intrinsic_fractional_grow_keeps_full_contribution__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_fractional_grow_keeps_full_contribution__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_fractional_grow_keeps_full_contribution__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_fractional_grow_keeps_full_contribution__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_fractional_grow_keeps_full_contribution__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_fractional_grow_keeps_full_contribution__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_intrinsic_fractional_grow_keeps_full_contribution__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_fractional_grow_keeps_full_contribution__content_box_rtl");
+    }
+
+    #[test]
+    fn flex_intrinsic_min_width_floors_item_contribution__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_min_width_floors_item_contribution__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_min_width_floors_item_contribution__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_min_width_floors_item_contribution__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_min_width_floors_item_contribution__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_min_width_floors_item_contribution__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_intrinsic_min_width_floors_item_contribution__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_min_width_floors_item_contribution__content_box_rtl");
+    }
+
+    #[test]
+    fn flex_intrinsic_zero_grow_ignores_content_fraction__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_zero_grow_ignores_content_fraction__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_zero_grow_ignores_content_fraction__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_intrinsic_zero_grow_ignores_content_fraction__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_intrinsic_zero_grow_ignores_content_fraction__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_zero_grow_ignores_content_fraction__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_intrinsic_zero_grow_ignores_content_fraction__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_intrinsic_zero_grow_ignores_content_fraction__content_box_rtl");
+    }
+
+    #[test]
     fn flex_item_height_stretch__border_box_ltr() {
         crate::run_xml_test("flex", "flex_item_height_stretch__border_box_ltr");
     }
