@@ -1,0 +1,13 @@
+<test name="flex_intrinsic_min_width_floors_item_contribution__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="rtl" position="absolute" width="max-content" height="100px">
+      <div direction="rtl" position="relative" flex-basis="0px" width="200px" min-width="50px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="50" height="100">
+      <node x="0" y="0" width="50" height="100"/>
+    </node>
+  </expectations>
+</test>
