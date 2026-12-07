@@ -1,11 +1,12 @@
 //! `fit-content()` with a `calc()` limit. Taffy stores the calc() as an opaque `CalcHandle` which is resolved
 //! through `LayoutPartialTree::resolve_calc_value`, so these tests use a minimal custom tree whose calc
 //! values are `pct * basis + px`.
-#[cfg(all(feature = "calc", feature = "grid", feature = "block_layout"))]
+#[cfg(all(feature = "calc", feature = "grid", feature = "block_layout", feature = "flexbox"))]
 mod fit_content_calc {
     use taffy::{
         Cache, CacheTree, CalcHandle, Layout, LayoutInput, LayoutOutput, Style, compute_block_layout,
-        compute_cached_layout, compute_grid_layout, compute_leaf_layout, compute_root_layout, prelude::*,
+        compute_cached_layout, compute_flexbox_layout, compute_grid_layout, compute_leaf_layout, compute_root_layout,
+        prelude::*,
     };
 
     /// A calc() value of the form `pct * basis + px`. 8-byte aligned so that its address can be tagged.
@@ -28,6 +29,7 @@ mod fit_content_calc {
 
     enum Kind {
         Block,
+        Flexbox,
         Grid,
         /// A leaf with the given min-content width, max-content width and height
         Leaf {
@@ -118,8 +120,9 @@ mod fit_content_calc {
             compute_cached_layout(self, node_id, inputs, |parent, node_id, inputs| {
                 let node = parent.node_from_id_mut(node_id);
                 match node.kind {
-                    Kind::Block => compute_block_layout(node, node_id, inputs, None),
-                    Kind::Grid => compute_grid_layout(node, node_id, inputs),
+                    Kind::Block => compute_block_layout(node, ROOT, inputs, None),
+                    Kind::Flexbox => compute_flexbox_layout(node, ROOT, inputs),
+                    Kind::Grid => compute_grid_layout(node, ROOT, inputs),
                     Kind::Leaf { min_width, max_width, height } => {
                         compute_leaf_layout(inputs, &node.style, resolve_calc, |known_dimensions, available_space| {
                             let width = known_dimensions.width.unwrap_or(match available_space.width {
@@ -180,6 +183,23 @@ mod fit_content_calc {
         }
     }
 
+    impl taffy::LayoutFlexboxContainer for Node {
+        type FlexboxContainerStyle<'a>
+            = &'a Style
+        where
+            Self: 'a;
+        type FlexboxItemStyle<'a>
+            = &'a Style
+        where
+            Self: 'a;
+        fn get_flexbox_container_style(&self, node_id: NodeId) -> Self::FlexboxContainerStyle<'_> {
+            &self.node_from_id(node_id).style
+        }
+        fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
+            &self.node_from_id(child_node_id).style
+        }
+    }
+
     impl taffy::LayoutGridContainer for Node {
         type GridContainerStyle<'a>
             = &'a Style
@@ -195,6 +215,60 @@ mod fit_content_calc {
         fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_> {
             &self.node_from_id(child_node_id).style
         }
+    }
+
+    // Chrome-verified: root width 150; the percentage resolves as 0 for the intrinsic size.
+    #[test]
+    fn block_margin() {
+        let child = Node::new(
+            Kind::Block,
+            Style {
+                display: Display::Block,
+                margin: Rect {
+                    left: LengthPercentageAuto::calc(calc(100.0, 0.1).into_raw().calc_value()),
+                    ..Rect::zero()
+                },
+                ..Default::default()
+            },
+            vec![Node::leaf(50.0, 50.0, 10.0, Style::default())],
+        );
+        let mut root = Node::new(Kind::Block, Style { display: Display::Block, ..Default::default() }, vec![child]);
+        root.compute_layout(Size::MAX_CONTENT);
+        assert_eq!(root.layout.size.width, 150.0);
+    }
+
+    // Chrome-verified: root width 150 (padding-left: calc(10% + 100px) on a block child of a max-content block root).
+    #[test]
+    fn block_padding() {
+        let child = Node::new(
+            Kind::Block,
+            Style {
+                display: Display::Block,
+                padding: Rect { left: calc(100.0, 0.1), ..Rect::zero() },
+                ..Default::default()
+            },
+            vec![Node::leaf(50.0, 50.0, 10.0, Style::default())],
+        );
+        let mut root = Node::new(Kind::Block, Style { display: Display::Block, ..Default::default() }, vec![child]);
+        root.compute_layout(Size::MAX_CONTENT);
+        assert_eq!(root.layout.size.width, 150.0);
+    }
+
+    // Chrome-verified: root width 150; the percentage resolves as 0 for the intrinsic size.
+    #[test]
+    fn flex_item_padding() {
+        let mut root = Node::new(
+            Kind::Flexbox,
+            Style { display: Display::Flex, ..Default::default() },
+            vec![Node::leaf(
+                50.0,
+                50.0,
+                10.0,
+                Style { padding: Rect { left: calc(100.0, 0.1), ..Rect::zero() }, ..Default::default() },
+            )],
+        );
+        root.compute_layout(Size::MAX_CONTENT);
+        assert_eq!(root.layout.size.width, 150.0);
     }
 
     /// Mirrors WPT css/css-grid/grid-definition/fit-content-track-sizing.html (`calculatedArgument`):
