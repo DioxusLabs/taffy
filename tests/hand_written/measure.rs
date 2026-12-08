@@ -400,3 +400,170 @@ mod measure {
         assert_eq!(taffy.layout(child).unwrap().size.height, 100.0);
     }
 }
+
+#[cfg(feature = "flexbox")]
+mod flex_measurement {
+    use taffy::{
+        Layout, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree, Overflow, Point, RequestedAxis,
+        RunMode, TraversePartialTree, compute_flexbox_layout, compute_leaf_layout, prelude::*,
+    };
+
+    const CONTAINER: NodeId = NodeId::new(0);
+    const CHILD: NodeId = NodeId::new(1);
+
+    struct FlexTree<'a> {
+        style: &'a Style,
+        child_style: Style,
+        children: &'a [NodeId],
+    }
+
+    impl TraversePartialTree for FlexTree<'_> {
+        type ChildIter<'a>
+            = std::iter::Copied<std::slice::Iter<'a, NodeId>>
+        where
+            Self: 'a;
+
+        fn child_ids(&self, node: NodeId) -> Self::ChildIter<'_> {
+            let children = if node == CONTAINER { self.children } else { &[] };
+            children.iter().copied()
+        }
+
+        fn child_count(&self, node: NodeId) -> usize {
+            self.child_ids(node).len()
+        }
+
+        fn get_child_id(&self, node: NodeId, index: usize) -> NodeId {
+            self.child_ids(node).nth(index).unwrap()
+        }
+    }
+
+    impl LayoutPartialTree for FlexTree<'_> {
+        type CoreContainerStyle<'a>
+            = &'a Style
+        where
+            Self: 'a;
+        type CustomIdent = String;
+
+        fn get_core_container_style(&self, node: NodeId) -> Self::CoreContainerStyle<'_> {
+            if node == CONTAINER { self.style } else { &self.child_style }
+        }
+
+        fn set_unrounded_layout(&mut self, _: NodeId, _: &Layout) {}
+
+        fn compute_child_layout(&mut self, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
+            compute_leaf_layout(inputs, self.get_core_container_style(node), |_, _| 0.0, |_, _| Size::ZERO)
+        }
+    }
+
+    impl LayoutFlexboxContainer for FlexTree<'_> {
+        type FlexboxContainerStyle<'a>
+            = &'a Style
+        where
+            Self: 'a;
+        type FlexboxItemStyle<'a>
+            = &'a Style
+        where
+            Self: 'a;
+
+        fn get_flexbox_container_style(&self, node: NodeId) -> Self::FlexboxContainerStyle<'_> {
+            self.get_core_container_style(node)
+        }
+
+        fn get_flexbox_child_style(&self, node: NodeId) -> Self::FlexboxItemStyle<'_> {
+            self.get_core_container_style(node)
+        }
+    }
+
+    fn assert_flex_size(style: Style, known_dimensions: Size<Option<f32>>, axis: RequestedAxis, expected: Size<f32>) {
+        for empty in [false, true] {
+            let children = if empty { &[][..] } else { &[CHILD] };
+            let mut tree = FlexTree { style: &style, child_style: Style::DEFAULT, children };
+
+            let inputs = LayoutInput { run_mode: RunMode::PerformLayout, known_dimensions, ..LayoutInput::HIDDEN };
+            let layout = compute_flexbox_layout(&mut tree, CONTAINER, inputs).size;
+            let measure = compute_flexbox_layout(
+                &mut tree,
+                CONTAINER,
+                LayoutInput { run_mode: RunMode::ComputeSize, axis, ..inputs },
+            )
+            .size;
+
+            let requested_size = |size: Size<f32>| match axis {
+                RequestedAxis::Both => size,
+                RequestedAxis::Horizontal => Size { width: size.width, height: 0.0 },
+                RequestedAxis::Vertical => Size { width: 0.0, height: size.height },
+            };
+            assert_eq!(requested_size(layout), expected, "full layout (empty={empty})");
+            assert_eq!(requested_size(measure), expected, "size-only layout (empty={empty})");
+        }
+    }
+
+    #[test]
+    fn known_cross_size_obeys_min_max_and_padding_border_floor() {
+        let known_size = |height| Size { width: Some(100.0), height: Some(height) };
+        let expected_size = |height| Size { width: 100.0, height };
+        let cases = [
+            (Style { min_size: Size { width: auto(), height: length(30.0) }, ..Style::DEFAULT }, 20.0, 30.0),
+            (Style { max_size: Size { width: auto(), height: length(30.0) }, ..Style::DEFAULT }, 40.0, 30.0),
+            (
+                Style {
+                    padding: Rect { top: length(15.0), ..Rect::zero() },
+                    border: Rect { bottom: length(10.0), ..Rect::zero() },
+                    overflow: Point { x: Overflow::Scroll, y: Overflow::Visible },
+                    scrollbar_width: 6.0,
+                    ..Style::DEFAULT
+                },
+                20.0,
+                25.0,
+            ),
+            (
+                Style {
+                    padding: Rect { top: length(2.1), ..Rect::zero() },
+                    border: Rect { bottom: length(10.2), ..Rect::zero() },
+                    overflow: Point { x: Overflow::Scroll, y: Overflow::Visible },
+                    scrollbar_width: 6.0,
+                    ..Style::DEFAULT
+                },
+                10.0,
+                2.1_f32 + (10.2_f32 + 6.0) - 6.0,
+            ),
+        ];
+        for (style, known_height, expected_height) in cases {
+            assert_flex_size(style, known_size(known_height), RequestedAxis::Both, expected_size(expected_height));
+        }
+    }
+
+    #[test]
+    fn horizontal_only_cross_size_obeys_constraints() {
+        assert_flex_size(
+            Style {
+                flex_direction: FlexDirection::Column,
+                min_size: Size { width: length(30.0), height: auto() },
+                ..Style::DEFAULT
+            },
+            Size { width: Some(20.0), height: None },
+            RequestedAxis::Horizontal,
+            Size { width: 30.0, height: 0.0 },
+        );
+    }
+
+    #[test]
+    fn known_fractional_main_size_is_not_reconstructed_from_inner_size() {
+        for (flex_direction, expected) in [
+            (FlexDirection::Row, Size { width: 12.3, height: 100.0 }),
+            (FlexDirection::Column, Size { width: 100.0, height: 12.3 }),
+        ] {
+            assert_flex_size(
+                Style {
+                    flex_direction,
+                    size: expected.map(length),
+                    padding: Rect { top: length(2.1), left: length(2.1), ..Rect::zero() },
+                    ..Style::DEFAULT
+                },
+                Size::NONE,
+                RequestedAxis::Both,
+                expected,
+            );
+        }
+    }
+}
