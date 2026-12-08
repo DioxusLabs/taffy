@@ -57,35 +57,14 @@ where
         }
     };
 
-    let clamp_width = |width: f32| width.maybe_clamp(node_min_size.width, node_max_size.width).max(pb_sum.width);
-    let clamp_height = |height: f32| height.maybe_clamp(node_min_size.height, node_max_size.height).max(pb_sum.height);
-    let height_from_width = |width, ratio| (width - box_sizing_adjustment.width) / ratio + box_sizing_adjustment.height;
-
-    // Merge the caller's dimensions before transferring a styled size through the ratio. A dimension
-    // resolved independently on the other axis takes precedence over the transferred size.
-    let mut node_size = known_dimensions.or(style_size);
-    if let Some(ratio) = aspect_ratio {
-        match (node_size.width, node_size.height) {
-            (Some(width), None) if style_size.width.is_some() => {
-                node_size.height = Some(height_from_width(clamp_width(width), ratio));
-            }
-            (None, Some(height)) if style_size.height.is_some() => {
-                let height = clamp_height(height) - box_sizing_adjustment.height;
-                node_size.width = Some(height * ratio + box_sizing_adjustment.width);
-            }
-            _ => {}
-        }
-    }
-
-    let resolve_size = |size: Size<f32>| {
-        let width = clamp_width(size.width);
-        let height = match (node_size.height, aspect_ratio) {
-            // With no resolved height, the aspect ratio provides a floor for measured content.
-            (None, Some(ratio)) => f32_max(size.height, height_from_width(width, ratio)),
-            _ => size.height,
-        };
-        Size { width, height: clamp_height(height) }
+    let sizing = LeafSizing {
+        min_size: node_min_size,
+        max_size: node_max_size,
+        padding_border: pb_sum,
+        box_sizing_adjustment,
+        aspect_ratio,
     };
+    let node_size = sizing.preferred_size(known_dimensions, style_size);
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -117,19 +96,20 @@ where
     debug_log!("max_size ", dbg:node_max_size);
 
     // Return early if both width and height are known
-    if run_mode == RunMode::ComputeSize && has_styles_preventing_being_collapsed_through {
-        if let Size { width: Some(width), height: Some(height) } = node_size {
-            return LayoutOutput {
-                size: resolve_size(Size { width, height }),
-                #[cfg(feature = "content_size")]
-                scrollable_overflow_rect: crate::tree::ScrollableOverflow::ZERO,
-                baselines: Baselines::NONE,
-                top_margin: CollapsibleMarginSet::ZERO,
-                bottom_margin: CollapsibleMarginSet::ZERO,
-                margins_can_collapse_through: false,
-                oof_candidates: crate::tree::OofCandidates::NONE,
-                oof_positioning_area: None,
-            };
+    if run_mode == RunMode::ComputeSize
+        && has_styles_preventing_being_collapsed_through
+        && node_size.both_axis_defined()
+    {
+        return LayoutOutput {
+            size: sizing.used_size(node_size, Size::ZERO),
+            #[cfg(feature = "content_size")]
+            scrollable_overflow_rect: crate::tree::ScrollableOverflow::ZERO,
+            baselines: Baselines::NONE,
+            top_margin: CollapsibleMarginSet::ZERO,
+            bottom_margin: CollapsibleMarginSet::ZERO,
+            margins_can_collapse_through: false,
+            oof_candidates: crate::tree::OofCandidates::NONE,
+            oof_positioning_area: None,
         };
     }
 
@@ -152,7 +132,7 @@ where
         },
         available_space,
     );
-    let size = resolve_size(node_size.unwrap_or(measured_size + content_box_inset.sum_axes()));
+    let size = sizing.used_size(node_size, measured_size + content_box_inset.sum_axes());
 
     // A scroll container's own padding at the end of the content is part of its scrollable
     // overflow region, so it is included in the overflow rect. Boxes that are not scroll
@@ -191,6 +171,70 @@ where
             && measured_size.height == 0.0,
         oof_candidates: crate::tree::OofCandidates::NONE,
         oof_positioning_area: None,
+    }
+}
+
+/// Resolved constraints for the preferred and used sizes of a leaf.
+struct LeafSizing {
+    /// Minimum border-box size.
+    min_size: Size<Option<f32>>,
+    /// Maximum border-box size.
+    max_size: Size<Option<f32>>,
+    /// Padding and border floor, even if it exceeds the maximum.
+    padding_border: Size<f32>,
+    /// Inset to the box that the aspect ratio applies to.
+    box_sizing_adjustment: Size<f32>,
+    /// Preferred width-to-height ratio.
+    aspect_ratio: Option<f32>,
+}
+
+impl LeafSizing {
+    /// Merge caller and style dimensions, then transfer a styled size to an unresolved axis.
+    #[inline]
+    fn preferred_size(&self, known_dimensions: Size<Option<f32>>, style_size: Size<Option<f32>>) -> Size<Option<f32>> {
+        let size = known_dimensions.or(style_size);
+        let Some(ratio) = self.aspect_ratio else { return size };
+
+        match (size.width, size.height) {
+            (Some(width), None) if style_size.width.is_some() => {
+                Size { height: Some(self.height_from_width(self.clamp_width(width), ratio)), ..size }
+            }
+            (None, Some(height)) if style_size.height.is_some() => {
+                let height = self.clamp_height(height) - self.box_sizing_adjustment.height;
+                Size { width: Some(height * ratio + self.box_sizing_adjustment.width), ..size }
+            }
+            _ => size,
+        }
+    }
+
+    /// Resolve the final border-box size, including a ratio floor for measured height.
+    #[inline]
+    fn used_size(&self, preferred: Size<Option<f32>>, measured: Size<f32>) -> Size<f32> {
+        let width = self.clamp_width(preferred.width.unwrap_or(measured.width));
+        let height = match (preferred.height, self.aspect_ratio) {
+            (Some(height), _) => height,
+            (None, Some(ratio)) => f32_max(measured.height, self.height_from_width(width, ratio)),
+            (None, None) => measured.height,
+        };
+        Size { width, height: self.clamp_height(height) }
+    }
+
+    /// Apply the width bounds and padding/border floor.
+    #[inline]
+    fn clamp_width(&self, width: f32) -> f32 {
+        width.maybe_clamp(self.min_size.width, self.max_size.width).max(self.padding_border.width)
+    }
+
+    /// Apply the height bounds and padding/border floor.
+    #[inline]
+    fn clamp_height(&self, height: f32) -> f32 {
+        height.maybe_clamp(self.min_size.height, self.max_size.height).max(self.padding_border.height)
+    }
+
+    /// Transfer width to height in the box-sizing basis.
+    #[inline]
+    fn height_from_width(&self, width: f32, ratio: f32) -> f32 {
+        (width - self.box_sizing_adjustment.width) / ratio + self.box_sizing_adjustment.height
     }
 }
 
