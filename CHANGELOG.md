@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
+
 ## 0.16.1
 
 ### Fixed
