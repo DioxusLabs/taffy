@@ -73,6 +73,11 @@ path = "benches/relayout.rs"
 harness = false
 
 [[bench]]
+name = "floats"
+path = "benches/floats.rs"
+harness = false
+
+[[bench]]
 name = "pangui"
 path = "benches/pangui.rs"
 harness = false
