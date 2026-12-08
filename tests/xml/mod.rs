@@ -15038,6 +15038,26 @@ mod flex {
     }
 
     #[test]
+    fn flex_wrap_column_stretch_width_aspect_ratio_max_height__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_wrap_column_stretch_width_aspect_ratio_max_height__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_wrap_column_stretch_width_aspect_ratio_max_height__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_wrap_column_stretch_width_aspect_ratio_max_height__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_wrap_column_stretch_width_aspect_ratio_max_height__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_wrap_column_stretch_width_aspect_ratio_max_height__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_wrap_column_stretch_width_aspect_ratio_max_height__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_wrap_column_stretch_width_aspect_ratio_max_height__content_box_rtl");
+    }
+
+    #[test]
     fn flex_wrap_column_stretch_width_measured_against_container__border_box_ltr() {
         crate::run_xml_test("flex", "flex_wrap_column_stretch_width_measured_against_container__border_box_ltr");
     }
@@ -15115,6 +15135,26 @@ mod flex {
     #[test]
     fn flex_wrap_reverse_direction_rtl__content_box_rtl() {
         crate::run_xml_test("flex", "flex_wrap_reverse_direction_rtl__content_box_rtl");
+    }
+
+    #[test]
+    fn flex_wrap_row_stretch_height_aspect_ratio_max_width__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_wrap_row_stretch_height_aspect_ratio_max_width__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_wrap_row_stretch_height_aspect_ratio_max_width__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_wrap_row_stretch_height_aspect_ratio_max_width__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_wrap_row_stretch_height_aspect_ratio_max_width__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_wrap_row_stretch_height_aspect_ratio_max_width__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_wrap_row_stretch_height_aspect_ratio_max_width__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_wrap_row_stretch_height_aspect_ratio_max_width__content_box_rtl");
     }
 
     #[test]

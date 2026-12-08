@@ -2052,8 +2052,11 @@ fn determine_hypothetical_cross_size(
         ) {
             Some(SizingKeywordResolution::Measure(available)) => available,
             Some(SizingKeywordResolution::Exact(size)) => {
-                child_cross =
-                    Some(size).maybe_clamp(transferred_min_cross, transferred_max_cross).maybe_max(padding_border_sum);
+                // Like the final stretched size in `determine_used_cross_size`, a stretch-fit size is
+                // not clamped by min/max sizes transferred through the aspect ratio
+                child_cross = Some(size)
+                    .maybe_clamp(child.min_size.cross(constants.dir), child.max_size.cross(constants.dir))
+                    .maybe_max(padding_border_sum);
                 child_available_cross
             }
             _ => child_available_cross,
