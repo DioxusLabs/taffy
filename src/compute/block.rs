@@ -415,6 +415,93 @@ struct BlockItem {
     oof_candidates: OofCandidates,
 }
 
+/// Style and context conditions for collapsing this block's margins.
+#[derive(Clone, Copy)]
+struct BlockMarginCollapse {
+    /// Whether each edge permits adjoining its children's margins.
+    children_margins_adjoin_own_edges: Line<bool>,
+    /// Whether the preferred height is indefinite.
+    has_auto_height: bool,
+    /// Whether the block can collapse through if its in-flow content also does.
+    allows_collapse_through: bool,
+}
+
+impl BlockMarginCollapse {
+    /// Whether the bottom margin may adjoin a child, before accounting for the used height.
+    fn bottom_margin_may_collapse_with_children(self) -> bool {
+        self.children_margins_adjoin_own_edges.end && self.has_auto_height
+    }
+
+    /// CSS2 §8.3.1: a positive min-height that determines the used height separates the bottom
+    /// margins of an auto-height box and its last in-flow child. Max-height has no such effect.
+    fn bottom_margin_collapses_with_children(self, height: f32, min_height: Option<f32>) -> bool {
+        self.bottom_margin_may_collapse_with_children() && !min_height_separates_bottom_margin(height, min_height)
+    }
+}
+
+/// Whether the minimum height makes the bottom margin non-adjoining.
+#[inline]
+fn min_height_separates_bottom_margin(height: f32, min_height: Option<f32>) -> bool {
+    matches!(min_height, Some(h) if h > 0.0 && h >= height)
+}
+
+/// The block's style sizes resolved against its parent, after the box-sizing adjustment.
+#[derive(Clone, Copy)]
+struct BlockSizeConstraints {
+    /// Preferred dimensions from `width` and `height`.
+    preferred: Size<Option<f32>>,
+    /// Minimum dimensions.
+    min: Size<Option<f32>>,
+    /// Maximum dimensions.
+    max: Size<Option<f32>>,
+}
+
+/// Returns the requested size without traversing descendants if they cannot affect the needed margins.
+#[inline]
+fn try_compute_block_size(
+    tree: &impl LayoutPartialTree,
+    inputs: LayoutInput,
+    known_dimensions: Size<Option<f32>>,
+    raw_margin: Line<LengthPercentageAuto>,
+    margin_collapse: BlockMarginCollapse,
+    min_height: Option<f32>,
+) -> Option<LayoutOutput> {
+    if inputs.run_mode != RunMode::ComputeSize {
+        return None;
+    }
+
+    let width = known_dimensions.width?;
+    if inputs.axis == RequestedAxis::Horizontal {
+        return Some(LayoutOutput::from_outer_size(Size { width, height: known_dimensions.height.unwrap_or(0.0) }));
+    }
+
+    let height = known_dimensions.height?;
+    // Block parents need their children's margin struts and collapse-through state to size themselves.
+    if margin_collapse.children_margins_adjoin_own_edges.start
+        || margin_collapse.bottom_margin_collapses_with_children(height, min_height)
+        || (margin_collapse.allows_collapse_through && height == 0.0)
+    {
+        return None;
+    }
+
+    let size = Size { width, height };
+    if inputs.vertical_margins_are_collapsible == Line::FALSE && !margin_collapse.allows_collapse_through {
+        return Some(LayoutOutput::from_outer_size(size));
+    }
+
+    let resolve_margin = |margin: LengthPercentageAuto| {
+        CollapsibleMarginSet::from_margin(
+            margin.resolve_or_zero(inputs.parent_size.width, |val, basis| tree.calc(val, basis)),
+        )
+    };
+    Some(LayoutOutput {
+        size,
+        top_margin: resolve_margin(raw_margin.start),
+        bottom_margin: resolve_margin(raw_margin.end),
+        ..LayoutOutput::DEFAULT
+    })
+}
+
 /// Computes the layout of [`LayoutPartialTree`] according to the block layout algorithm
 pub fn compute_block_layout(
     tree: &mut impl LayoutBlockContainer,
@@ -422,7 +509,31 @@ pub fn compute_block_layout(
     inputs: LayoutInput,
     block_ctx: Option<&mut BlockContext<'_>>,
 ) -> LayoutOutput {
-    let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
+    compute_block::<false>(tree, node_id, inputs, block_ctx)
+}
+
+/// Computes a block's top margin strut without laying out children past the adjoining margins.
+///
+/// Use this when the caller already knows the block's size and does not need the remaining
+/// layout outputs. The result is not a full layout and must not be stored in the layout cache.
+pub fn compute_block_top_margin(
+    tree: &mut impl LayoutBlockContainer,
+    node_id: NodeId,
+    inputs: LayoutInput,
+    block_ctx: Option<&mut BlockContext<'_>>,
+) -> CollapsibleMarginSet {
+    let inputs = LayoutInput { run_mode: RunMode::ComputeSize, axis: RequestedAxis::Both, ..inputs };
+    compute_block::<true>(tree, node_id, inputs, block_ctx).top_margin
+}
+
+/// Shares style and sizing resolution between layout and the top margin query.
+fn compute_block<const TOP_MARGIN_ONLY: bool>(
+    tree: &mut impl LayoutBlockContainer,
+    node_id: NodeId,
+    inputs: LayoutInput,
+    block_ctx: Option<&mut BlockContext<'_>>,
+) -> LayoutOutput {
+    let LayoutInput { known_dimensions, parent_size, vertical_margins_are_collapsible, .. } = inputs;
     let style = tree.get_block_container_style(node_id);
 
     // Pull these out earlier to avoid borrowing issues
@@ -439,7 +550,25 @@ pub fn compute_block_layout(
     let aspect_ratio = style.aspect_ratio();
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    let raw_margin = style.margin().vertical_components();
     let padding_border_size = (padding + border).sum_axes();
+
+    // Children can adjoin a block edge only in the same formatting context and without an intervening border or padding.
+    let shares_margins_with_children = !establishes_new_bfc && !style.position().is_out_of_flow();
+    let children_margins_adjoin_own_edges = Line {
+        start: vertical_margins_are_collapsible.start
+            && shares_margins_with_children
+            && padding.top == 0.0
+            && border.top == 0.0,
+        end: vertical_margins_are_collapsible.end
+            && shares_margins_with_children
+            && padding.bottom == 0.0
+            && border.bottom == 0.0,
+    };
+    if TOP_MARGIN_ONLY && !children_margins_adjoin_own_edges.start {
+        let margin_top = raw_margin.start.resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+        return LayoutOutput { top_margin: CollapsibleMarginSet::from_margin(margin_top), ..LayoutOutput::DEFAULT };
+    }
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
@@ -453,16 +582,26 @@ pub fn compute_block_layout(
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
         .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let clamped_style_size = if inputs.sizing_mode == SizingMode::InherentSize {
+    let inherent_size = inputs.sizing_mode == SizingMode::InherentSize;
+    let preferred_size = if inherent_size || children_margins_adjoin_own_edges.end {
         style
             .size()
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
             .maybe_apply_aspect_ratio(aspect_ratio)
             .maybe_add(box_sizing_adjustment)
-            .maybe_clamp(min_size, max_size)
     } else {
         Size::NONE
     };
+    let margin_collapse = BlockMarginCollapse {
+        children_margins_adjoin_own_edges,
+        has_auto_height: preferred_size.height.is_none(),
+        allows_collapse_through: style.is_block()
+            && shares_margins_with_children
+            && block_ctx.as_ref().is_some_and(|ctx| !ctx.is_bfc_root())
+            && !(padding.top > 0.0 || padding.bottom > 0.0 || border.top > 0.0 || border.bottom > 0.0),
+    };
+    let size_constraints = BlockSizeConstraints { preferred: preferred_size, min: min_size, max: max_size };
+    let clamped_style_size = if inherent_size { preferred_size.maybe_clamp(min_size, max_size) } else { Size::NONE };
 
     drop(style);
 
@@ -475,38 +614,38 @@ pub fn compute_block_layout(
     let styled_based_known_dimensions =
         known_dimensions.or(min_max_definite_size).or(clamped_style_size).maybe_max(padding_border_size);
 
-    // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
-    // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
-        if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            return LayoutOutput::from_outer_size(Size { width, height });
-        }
-
-        // We can also short-circuit if the width is known and only the width has been requested.
-        if inputs.axis == RequestedAxis::Horizontal {
-            if let Some(width) = styled_based_known_dimensions.width {
-                return LayoutOutput::from_outer_size(Size { width, height: 0.0 });
-            }
-        }
+    if let Some(output) = try_compute_block_size(
+        tree,
+        inputs,
+        styled_based_known_dimensions,
+        raw_margin,
+        margin_collapse,
+        min_size.height,
+    ) {
+        return output;
     }
 
     // Unwrap the block formatting context if one was passed, or else create a new one
     debug_log!("BLOCK");
     let mut output = match block_ctx {
-        Some(inherited_bfc) if !establishes_new_bfc => compute_inner(
+        Some(inherited_bfc) if !establishes_new_bfc => compute_inner::<TOP_MARGIN_ONLY>(
             tree,
             node_id,
             LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
             inherited_bfc,
+            margin_collapse,
+            size_constraints,
         ),
         _ => {
             let mut root_bfc = BlockFormattingContext::new();
             let mut root_ctx = root_bfc.root_block_context();
-            compute_inner(
+            compute_inner::<TOP_MARGIN_ONLY>(
                 tree,
                 node_id,
                 LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
                 &mut root_ctx,
+                margin_collapse,
+                size_constraints,
             )
         }
     };
@@ -520,15 +659,15 @@ pub fn compute_block_layout(
 }
 
 /// Computes the layout of [`LayoutBlockContainer`] according to the block layout algorithm
-fn compute_inner(
+fn compute_inner<const TOP_MARGIN_ONLY: bool>(
     tree: &mut impl LayoutBlockContainer,
     node_id: NodeId,
     inputs: LayoutInput,
     #[allow(unused_mut)] mut block_ctx: &mut BlockContext<'_>,
+    margin_collapse: BlockMarginCollapse,
+    size_constraints: BlockSizeConstraints,
 ) -> LayoutOutput {
-    let LayoutInput {
-        known_dimensions, parent_size, available_space, run_mode, vertical_margins_are_collapsible, ..
-    } = inputs;
+    let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
 
     let style = tree.get_block_container_style(node_id);
     let raw_padding = style.padding();
@@ -560,23 +699,7 @@ fn compute_inner(
     #[cfg(feature = "float_layout")]
     block_ctx.apply_content_box_inset(FloatInsets::new(content_box_inset.left, content_box_inset.right));
 
-    let box_sizing_adjustment =
-        if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-    let size = style
-        .size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let min_size = style
-        .min_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let max_size = style
-        .max_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
+    let BlockSizeConstraints { preferred: size, min: min_size, max: max_size } = size_constraints;
 
     // css-sizing-4: a definite size in one axis transfers through `aspect-ratio`
     // to make the other definite. Deriving it from `known_dimensions` self-gates
@@ -595,48 +718,24 @@ fn compute_inner(
     };
     let container_content_box_size = percentage_basis_dimensions.maybe_sub(content_box_inset.sum_axes());
 
-    let overflow = style.overflow();
-    let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
-    let establishes_new_bfc = is_scroll_container
-        || style.align_content().keyword != AlignContentKeyword::Normal
-        || style.contain().establishes_independent_formatting_context();
-
-    // Determine margin collapsing behaviour
-    //
-    // Whether a child's margins could collapse through each of this box's block-axis edges: the
-    // box does not establish a new BFC and has neither border nor padding on that side.
-    let children_margins_adjoin_own_edges = Line {
-        start: vertical_margins_are_collapsible.start
-            && !establishes_new_bfc
-            && !style.position().is_out_of_flow()
-            && padding.top == 0.0
-            && border.top == 0.0,
-        end: vertical_margins_are_collapsible.end
-            && !establishes_new_bfc
-            && !style.position().is_out_of_flow()
-            && padding.bottom == 0.0
-            && border.bottom == 0.0,
+    #[cfg(feature = "content_size")]
+    let is_scroll_container = {
+        let overflow = style.overflow();
+        overflow.x.is_scroll_container() || overflow.y.is_scroll_container()
     };
+    let children_margins_adjoin_own_edges = margin_collapse.children_margins_adjoin_own_edges;
     let own_margins_collapse_with_children = Line {
         start: children_margins_adjoin_own_edges.start,
-        end: children_margins_adjoin_own_edges.end && size.height.is_none(),
+        end: margin_collapse.bottom_margin_may_collapse_with_children(),
     };
-    let has_styles_preventing_being_collapsed_through = !style.is_block()
-        || block_ctx.is_bfc_root()
-        || establishes_new_bfc
-        || style.position().is_out_of_flow()
-        || padding.top > 0.0
-        || padding.bottom > 0.0
-        || border.top > 0.0
-        || border.bottom > 0.0;
-
     let text_align = style.text_align();
     let align_content = style.align_content();
     let justify_items = style.justify_items();
     drop(style);
 
     // 1. Generate items
-    let mut items = generate_item_list(tree, node_id, container_content_box_size);
+    let lazy_items = TOP_MARGIN_ONLY && known_dimensions.width.is_some();
+    let mut items = if lazy_items { Vec::new() } else { generate_item_list(tree, node_id, container_content_box_size) };
 
     // 2. Compute container width
     let container_outer_width = known_dimensions.width.unwrap_or_else(|| {
@@ -646,14 +745,19 @@ fn compute_inner(
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
     });
 
-    // Short-circuit if computing size and both dimensions known
-    if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
-    }
-
-    // We can also short-circuit if the width is known and only the width has been requested.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
+    let known_outer_size = Size {
+        width: Some(container_outer_width),
+        height: known_dimensions.height.maybe_max(padding_border_size.height),
+    };
+    if let Some(output) = try_compute_block_size(
+        tree,
+        inputs,
+        known_outer_size,
+        raw_margin.vertical_components(),
+        margin_collapse,
+        min_size.height,
+    ) {
+        return output;
     }
 
     // Under `SizingMode::ContentSize` the container's own `height`/`min-height` are ignored,
@@ -676,6 +780,11 @@ fn compute_inner(
     let resolved_border =
         raw_border.resolve_or_zero(Some(percentage_resolution_width), |val, basis| tree.calc(val, basis));
     let resolved_content_box_inset = resolved_padding + resolved_border + scrollbar_gutter;
+    let items_source = if lazy_items {
+        BlockItems::Lazy { node_id, indices: 0..tree.child_count(node_id) }
+    } else {
+        BlockItems::Buffered(items.iter_mut())
+    };
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
     let (
         mut inflow_overflow_rect,
@@ -683,10 +792,11 @@ fn compute_inner(
         first_child_top_margin_set,
         last_child_bottom_margin_set,
         mut first_baseline,
-    ) = perform_final_layout_on_in_flow_children(
+    ) = perform_final_layout_on_in_flow_children::<TOP_MARGIN_ONLY, _>(
         tree,
         run_mode,
-        &mut items,
+        items_source,
+        container_content_box_size,
         container_outer_width,
         container_percentage_resolution_height,
         content_box_inset,
@@ -704,10 +814,13 @@ fn compute_inner(
         block_ctx,
     );
 
+    if TOP_MARGIN_ONLY {
+        return LayoutOutput { top_margin: first_child_top_margin_set, ..LayoutOutput::DEFAULT };
+    }
     // Root BFCs contain floats: the content height extends to the bottom margin edge of any
     // floated descendant, and the container's bottom padding and border sit below that
     #[cfg(feature = "float_layout")]
-    if block_ctx.is_bfc_root() || establishes_new_bfc {
+    if block_ctx.is_bfc_root() {
         intrinsic_outer_height = intrinsic_outer_height
             .max(block_ctx.floated_content_height_contribution() + resolved_content_box_inset.bottom);
     }
@@ -718,14 +831,8 @@ fn compute_inner(
         .maybe_max(Some(padding_border_size.height));
     let final_outer_size = Size { width: container_outer_width, height: container_outer_height };
 
-    // CSS2 §8.3.1: the bottom margin of a block with `height: auto` collapses with its last
-    // in-flow child's bottom margin only if the box's `min-height` is less than the box's
-    // used height. When `min-height` determines the used height, the last child's bottom
-    // margin no longer adjoins the box's bottom edge, so it stays inside the box instead of
-    // collapsing with the box's own bottom margin. (`max-height` has no such effect.)
-    let height_constrained_by_min_height = matches!(min_size.height, Some(h) if h > 0.0 && h >= container_outer_height);
     let own_bottom_margin_collapses_with_children =
-        own_margins_collapse_with_children.end && !height_constrained_by_min_height;
+        margin_collapse.bottom_margin_collapses_with_children(container_outer_height, min_size.height);
 
     // Apply `align-content` to in-flow non-floated items if requested. The per-item layouts were
     // held back in `item.final_layout` so that this step can shift `location.y` before tree commit.
@@ -795,7 +902,7 @@ fn compute_inner(
     // is zero, so `height`/`min-height`/`max-height` are judged by the height they resolve to
     // (e.g. `height: 1px; max-height: 0` collapses, `min-height: 1%` under an auto-height
     // parent collapses) rather than by their computed values.
-    let can_be_collapsed_through = !has_styles_preventing_being_collapsed_through
+    let can_be_collapsed_through = margin_collapse.allows_collapse_through
         && container_outer_height == 0.0
         && all_in_flow_children_can_be_collapsed_through;
 
@@ -930,7 +1037,7 @@ fn compute_inner(
     output
 }
 
-/// Create a `Vec` of `BlockItem` structs where each item in the `Vec` represents a child of the current node
+/// Materialize the items needed by full layout or intrinsic width measurement.
 #[inline]
 fn generate_item_list(
     tree: &impl LayoutBlockContainer,
@@ -942,97 +1049,119 @@ fn generate_item_list(
         .filter(|(_, style)| style.box_generation_mode() != BoxGenerationMode::None)
         .enumerate()
         .map(|(order, (child_node_id, child_style))| {
-            let aspect_ratio = child_style.aspect_ratio();
-            let padding =
-                child_style.padding().resolve_or_zero(node_inner_size.width, |val, basis| tree.calc(val, basis));
-            let border =
-                child_style.border().resolve_or_zero(node_inner_size.width, |val, basis| tree.calc(val, basis));
-            let pb_sum = (padding + border).sum_axes();
-            let box_sizing_adjustment =
-                if child_style.box_sizing() == BoxSizing::ContentBox { pb_sum } else { Size::ZERO };
-
-            let position = child_style.position();
-            let overflow = child_style.overflow();
-
-            #[cfg(feature = "float_layout")]
-            let float = child_style.float();
-            #[cfg(feature = "float_layout")]
-            let is_not_floated = float == Float::None;
-
-            #[cfg(not(feature = "float_layout"))]
-            let is_not_floated = true;
-
-            let is_block = child_style.is_block();
-            let is_table = child_style.is_table();
-            let is_compressible_replaced = child_style.is_compressible_replaced();
-            let min_content_width_cap = if is_compressible_replaced {
-                let calc = |val, basis| tree.calc(val, basis);
-                let width = child_style.size().width.maybe_resolve(Some(0.0), calc);
-                let max_width = child_style.max_size().width.maybe_resolve(Some(0.0), calc);
-                width.map_or(max_width, |width| Some(width.maybe_min(max_width))).maybe_add(box_sizing_adjustment.width)
-            } else {
-                None
-            };
-            let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
-            let contain = child_style.contain();
-
-            let is_in_same_bfc: bool = is_block
-                && !is_table
-                && !position.is_out_of_flow()
-                && is_not_floated
-                && !is_scroll_container
-                && !contain.establishes_independent_formatting_context()
-                && child_style.align_content().keyword == AlignContentKeyword::Normal;
-
-            BlockItem {
-                node_id: child_node_id,
-                order: order as u32,
-                is_table,
-                is_compressible_replaced,
-                min_content_width_cap,
-                is_in_same_bfc,
-                #[cfg(feature = "float_layout")]
-                float,
-                #[cfg(feature = "float_layout")]
-                clear: child_style.clear(),
-                size_style: child_style.size(),
-                size: child_style
-                    .size()
-                    .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
-                    .maybe_add(box_sizing_adjustment),
-                min_size: child_style
-                    .min_size()
-                    .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
-                    .maybe_add(box_sizing_adjustment),
-                max_size: child_style
-                    .max_size()
-                    .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
-                    .maybe_add(box_sizing_adjustment),
-                overflow,
-                contain,
-                scrollbar_width: child_style.scrollbar_width(),
-                position,
-                direction: child_style.direction(),
-                align_self: child_style.align_self(),
-                justify_self: child_style.justify_self(),
-                inset: child_style.inset(),
-                margin: child_style.margin(),
-                padding,
-                border,
-                padding_border_sum: pb_sum,
-
-                // Fields to be computed later (for now we initialise with dummy values)
-                computed_size: Size::zero(),
-                static_position: Point::zero(),
-                can_be_collapsed_through: false,
-                final_layout: None,
-                oof_candidates: OofCandidates::new(),
-            }
+            generate_item(tree, child_node_id, child_style, node_inner_size, order)
         })
         .collect()
+}
+
+/// Keep item sizing identical for the full layout and the top margin walk.
+#[inline]
+fn generate_item(
+    tree: &impl LayoutBlockContainer,
+    child_node_id: NodeId,
+    child_style: impl BlockItemStyle,
+    node_inner_size: Size<Option<f32>>,
+    order: usize,
+) -> BlockItem {
+    let aspect_ratio = child_style.aspect_ratio();
+    let padding = child_style.padding().resolve_or_zero(node_inner_size.width, |val, basis| tree.calc(val, basis));
+    let border = child_style.border().resolve_or_zero(node_inner_size.width, |val, basis| tree.calc(val, basis));
+    let pb_sum = (padding + border).sum_axes();
+    let box_sizing_adjustment = if child_style.box_sizing() == BoxSizing::ContentBox { pb_sum } else { Size::ZERO };
+
+    let position = child_style.position();
+    let overflow = child_style.overflow();
+
+    #[cfg(feature = "float_layout")]
+    let float = child_style.float();
+    #[cfg(feature = "float_layout")]
+    let is_not_floated = float == Float::None;
+
+    #[cfg(not(feature = "float_layout"))]
+    let is_not_floated = true;
+
+    let is_block = child_style.is_block();
+    let is_table = child_style.is_table();
+    let is_compressible_replaced = child_style.is_compressible_replaced();
+    let min_content_width_cap = if is_compressible_replaced {
+        let calc = |val, basis| tree.calc(val, basis);
+        let width = child_style.size().width.maybe_resolve(Some(0.0), calc);
+        let max_width = child_style.max_size().width.maybe_resolve(Some(0.0), calc);
+        width.map_or(max_width, |width| Some(width.maybe_min(max_width))).maybe_add(box_sizing_adjustment.width)
+    } else {
+        None
+    };
+    let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+    let contain = child_style.contain();
+
+    let is_in_same_bfc: bool = is_block
+        && !is_table
+        && !position.is_out_of_flow()
+        && is_not_floated
+        && !is_scroll_container
+        && !contain.establishes_independent_formatting_context()
+        && child_style.align_content().keyword == AlignContentKeyword::Normal;
+
+    BlockItem {
+        node_id: child_node_id,
+        order: order as u32,
+        is_table,
+        is_compressible_replaced,
+        min_content_width_cap,
+        is_in_same_bfc,
+        #[cfg(feature = "float_layout")]
+        float,
+        #[cfg(feature = "float_layout")]
+        clear: child_style.clear(),
+        size_style: child_style.size(),
+        size: child_style
+            .size()
+            .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment),
+        min_size: child_style
+            .min_size()
+            .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment),
+        max_size: child_style
+            .max_size()
+            .maybe_resolve(node_inner_size, |val, basis| tree.calc(val, basis))
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment),
+        overflow,
+        contain,
+        scrollbar_width: child_style.scrollbar_width(),
+        position,
+        direction: child_style.direction(),
+        align_self: child_style.align_self(),
+        justify_self: child_style.justify_self(),
+        inset: child_style.inset(),
+        margin: child_style.margin(),
+        padding,
+        border,
+        padding_border_sum: pb_sum,
+
+        // Fields to be computed later (for now we initialise with dummy values)
+        computed_size: Size::zero(),
+        static_position: Point::zero(),
+        can_be_collapsed_through: false,
+        final_layout: None,
+        oof_candidates: OofCandidates::new(),
+    }
+}
+
+/// A top margin query can stop before making items for the remaining children.
+enum BlockItems<'a> {
+    /// An existing list of items whose layout will be committed by the caller.
+    Buffered(core::slice::IterMut<'a, BlockItem>),
+    /// Children whose items are needed only for the duration of the current iteration.
+    Lazy {
+        /// Container whose children are being visited.
+        node_id: NodeId,
+        /// Remaining child indices; an iterator borrowing the tree would block child layout calls.
+        indices: core::ops::Range<usize>,
+    },
 }
 
 /// Resolve the `stretch` sizing keyword for an item's height style. In the block axis the
@@ -1225,13 +1354,28 @@ fn block_item_known_dimensions(
     }
 }
 
+/// A nonzero used height rules out collapse-through, but the bottom strut must also be independent
+/// of the children before the caller can request just the top strut.
+#[inline]
+fn block_item_size_for_top_margin_query(item: &BlockItem, known_dimensions: Size<Option<f32>>) -> Option<Size<f32>> {
+    let width = known_dimensions.width?.max(item.padding_border_sum.width);
+    let height = known_dimensions.height?.max(item.padding_border_sum.height);
+    (height > 0.0
+        && (item.size.height.is_some()
+            || item.padding.bottom != 0.0
+            || item.border.bottom != 0.0
+            || min_height_separates_bottom_margin(height, item.min_size.height)))
+    .then_some(Size { width, height })
+}
+
 /// Compute each child's final size and position
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
+fn perform_final_layout_on_in_flow_children<const TOP_MARGIN_ONLY: bool, Tree: LayoutBlockContainer>(
     tree: &mut Tree,
     run_mode: RunMode,
-    items: &mut [BlockItem],
+    mut items: BlockItems<'_>,
+    item_size_basis: Size<Option<f32>>,
     container_outer_width: f32,
     container_percentage_resolution_height: Option<f32>,
     content_box_inset: Rect<f32>,
@@ -1304,7 +1448,24 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
     #[cfg(not(feature = "float_layout"))]
     let has_active_floats = false;
 
-    for item in items.iter_mut() {
+    loop {
+        let mut generated_item;
+        let item = match &mut items {
+            BlockItems::Buffered(items) => {
+                let Some(item) = items.next() else { break };
+                item
+            }
+            BlockItems::Lazy { node_id, indices } => {
+                let Some(index) = indices.next() else { break };
+                let child = tree.get_child_id(*node_id, index);
+                let style = tree.get_block_child_style(child);
+                if style.box_generation_mode() == BoxGenerationMode::None {
+                    continue;
+                }
+                generated_item = generate_item(tree, child, style, item_size_basis, index);
+                &mut generated_item
+            }
+        };
         if item.position.is_out_of_flow() {
             let x = match direction {
                 Direction::Ltr => resolved_content_box_inset.left,
@@ -1658,7 +1819,24 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                 let estimated_y = committed_y_offset
                     + active_collapsible_margin_set.collapse_with_margin(item_non_auto_margin.top).resolve();
                 let mut child_block_ctx = block_ctx.sub_context(estimated_y.max(clear_pos), insets);
-                let output = tree.compute_block_child_layout(item.node_id, inputs, Some(&mut child_block_ctx));
+                // The item's resolved styles can stand in for the child's only when they share a percentage basis.
+                let known_size = if run_mode == RunMode::ComputeSize
+                    && item_size_basis == parent_size
+                    && item.padding.top == 0.0
+                    && item.border.top == 0.0
+                {
+                    block_item_size_for_top_margin_query(item, inputs.known_dimensions)
+                        .filter(|_| tree.child_count(item.node_id) != 0)
+                } else {
+                    None
+                };
+                let output = if let Some(size) = known_size {
+                    let top_margin =
+                        tree.compute_block_child_top_margin(item.node_id, inputs, Some(&mut child_block_ctx));
+                    LayoutOutput { size, top_margin, ..LayoutOutput::DEFAULT }
+                } else {
+                    tree.compute_block_child_layout(item.node_id, inputs, Some(&mut child_block_ctx))
+                };
 
                 // Extract float contribution from child block context
                 #[cfg(feature = "float_layout")]
@@ -1679,24 +1857,6 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
 
             let top_margin_set = item_layout.top_margin.collapse_with_margin(item_margin.top.unwrap_or(0.0));
             let bottom_margin_set = item_layout.bottom_margin.collapse_with_margin(item_margin.bottom.unwrap_or(0.0));
-
-            // Expand auto margins to fill available space
-            // Note: Vertical auto-margins for relatively positioned block items simply resolve to 0.
-            // See: https://www.w3.org/TR/CSS21/visudet.html#abs-non-replaced-width
-            let free_x_space = f32_max(0.0, stretch_width - final_size.width);
-            let x_axis_auto_margin_size = {
-                let auto_margin_count = item_margin.left.is_none() as u8 + item_margin.right.is_none() as u8;
-                if auto_margin_count > 0 { free_x_space / auto_margin_count as f32 } else { 0.0 }
-            };
-            let resolved_margin = Rect {
-                left: item_margin.left.unwrap_or(x_axis_auto_margin_size),
-                right: item_margin.right.unwrap_or(x_axis_auto_margin_size),
-                top: item_margin.top.unwrap_or(0.0),
-                bottom: item_margin.bottom.unwrap_or(0.0),
-            };
-
-            // Resolve item inset
-            let inset_offset = resolve_relative_offset(item, parent_size, direction, tree);
 
             // Set y_margin_offset (same bfc child)
             if item.is_in_same_bfc
@@ -1744,8 +1904,61 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                 }
             }
 
+            let can_be_collapsed_through = item_layout.margins_can_collapse_through && !has_clearance;
+            // The top margin of an item with clearance does not collapse with the container's top margin,
+            // so clearance terminates collapsing without contributing the item's own margins.
+            #[cfg(feature = "float_layout")]
+            if is_collapsing_with_first_margin_set && item_pushed_below_float {
+                // The item's top margin "separated from the float" and must not
+                // propagate to the parent
+                is_collapsing_with_first_margin_set = false;
+            }
+            if is_collapsing_with_first_margin_set && has_clearance {
+                is_collapsing_with_first_margin_set = false;
+            } else if is_collapsing_with_first_margin_set {
+                if can_be_collapsed_through {
+                    first_child_top_margin_set = first_child_top_margin_set
+                        .collapse_with_set(top_margin_set)
+                        .collapse_with_set(bottom_margin_set);
+                } else {
+                    first_child_top_margin_set = first_child_top_margin_set.collapse_with_set(top_margin_set);
+                    is_collapsing_with_first_margin_set = false;
+                }
+            }
+
+            if TOP_MARGIN_ONLY {
+                if !is_collapsing_with_first_margin_set {
+                    #[cfg(feature = "float_layout")]
+                    if !can_be_collapsed_through {
+                        block_ctx.commit_strut();
+                    }
+                    break;
+                }
+                // Until this strut is resolved, a collapsing child does not advance the block offset.
+                active_collapsible_margin_set = first_child_top_margin_set;
+                continue;
+            }
+
+            // Expand auto margins to fill available space
+            // Note: Vertical auto-margins for relatively positioned block items simply resolve to 0.
+            // See: https://www.w3.org/TR/CSS21/visudet.html#abs-non-replaced-width
+            let free_x_space = f32_max(0.0, stretch_width - final_size.width);
+            let x_axis_auto_margin_size = {
+                let auto_margin_count = item_margin.left.is_none() as u8 + item_margin.right.is_none() as u8;
+                if auto_margin_count > 0 { free_x_space / auto_margin_count as f32 } else { 0.0 }
+            };
+            let resolved_margin = Rect {
+                left: item_margin.left.unwrap_or(x_axis_auto_margin_size),
+                right: item_margin.right.unwrap_or(x_axis_auto_margin_size),
+                top: item_margin.top.unwrap_or(0.0),
+                bottom: item_margin.bottom.unwrap_or(0.0),
+            };
+
+            // Resolve item inset
+            let inset_offset = resolve_relative_offset(item, parent_size, direction, tree);
+
             item.computed_size = item_layout.size;
-            item.can_be_collapsed_through = item_layout.margins_can_collapse_through && !has_clearance;
+            item.can_be_collapsed_through = can_be_collapsed_through;
             item.static_position = if item.is_in_same_bfc {
                 let uncleared_y = committed_y_offset + active_collapsible_margin_set.resolve();
                 Point {
@@ -1927,29 +2140,6 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     &overflow_container,
                     resolved_margin.map(|value| value.min(0.0)),
                 ));
-            }
-
-            // Update first_child_top_margin_set
-            //
-            // The top margin of an item with clearance does not collapse with the container's top margin,
-            // so clearance terminates collapsing without contributing the item's own margins.
-            #[cfg(feature = "float_layout")]
-            if is_collapsing_with_first_margin_set && item_pushed_below_float {
-                // The item's top margin "separated from the float" and must not
-                // propagate to the parent
-                is_collapsing_with_first_margin_set = false;
-            }
-            if is_collapsing_with_first_margin_set && has_clearance {
-                is_collapsing_with_first_margin_set = false;
-            } else if is_collapsing_with_first_margin_set {
-                if item.can_be_collapsed_through {
-                    first_child_top_margin_set = first_child_top_margin_set
-                        .collapse_with_set(top_margin_set)
-                        .collapse_with_set(bottom_margin_set);
-                } else {
-                    first_child_top_margin_set = first_child_top_margin_set.collapse_with_set(top_margin_set);
-                    is_collapsing_with_first_margin_set = false;
-                }
             }
 
             // Update active_collapsible_margin_set
