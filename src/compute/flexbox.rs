@@ -1751,10 +1751,8 @@ fn determine_container_main_size(
                             // let flex_fraction = line_flex_fraction;
 
                             let flex_contribution = if item.content_flex_fraction > 0.0 {
-                                // Web compatibility: Flexbox 9.9.1 scales the contribution by a fractional grow factor,
-                                // but on the web the full contribution is kept (width:200px, flex-basis:0, grow:0.5
-                                // in a max-content row; verified against Chromium), so we do the same.
-                                // See flex_intrinsic_fractional_grow_keeps_full_contribution; grow:0 contributes nothing.
+                                // The spec scales the contribution by a fractional grow factor. Web content relies on
+                                // factors below 1 being treated as 1, so only a factor of exactly 0 removes it.
                                 if item.flex_grow == 0.0 { 0.0 } else { f32_max(1.0, item.flex_grow) * flex_fraction }
                             } else if item.content_flex_fraction < 0.0 {
                                 let scaled_shrink_factor = f32_max(1.0, item.flex_shrink) * item.inner_flex_basis;
@@ -1767,11 +1765,9 @@ fn determine_container_main_size(
                                 .maybe_clamp(Some(item.resolved_minimum_main_size), item.max_size.main(constants.dir))
                                 + item.margin.main_axis_sum(constants.dir);
                             if floor_by_largest_item {
-                                // Web compatibility: this floor is not part of either algorithm in Flexbox 9.9.1 (the
-                                // spec notes that its ideal algorithm is not web-compatible). On the web a wrapping row
-                                // is at least as wide as each item's content contribution (verified against Chromium),
-                                // so the floor neither drops a grow:0 item's contribution nor applies the clamp above.
-                                // See flex_intrinsic_zero_grow_wrap_floors_by_content_contribution.
+                                // This floor is not in the spec: it exists for web compatibility, where a wrapping row
+                                // is never narrower than an item's content contribution. It therefore ignores both the
+                                // grow factor and the min/max clamp applied to `size` above.
                                 let unclamped_contribution = if flex_fraction > 0.0 {
                                     f32_max(1.0, item.flex_grow) * flex_fraction
                                 } else {
