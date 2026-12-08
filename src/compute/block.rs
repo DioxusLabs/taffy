@@ -480,7 +480,6 @@ fn try_compute_block_size(
 
     let size = Size { width, height };
     if inputs.vertical_margins_are_collapsible == Line::FALSE && !margin_collapse.allows_collapse_through {
-        // The caller does not collapse this block's margins, so they need not be returned.
         return Some(LayoutOutput::from_outer_size(size));
     }
 
@@ -725,8 +724,8 @@ fn compute_inner(
     ) {
         return output;
     }
-    // When only the top margin strut is needed from the children, the traversal can stop at the
-    // first in-flow child that ends collapsing with this block's top margin.
+    // Once the top strut is resolved, a known height leaves only two outputs later children
+    // could change: the bottom strut and whether margins collapse through this block.
     let stop_once_top_margin_resolved = run_mode == RunMode::ComputeSize
         && known_outer_size.height.is_some_and(|height| {
             !(margin_collapse.allows_collapse_through && height == 0.0)
