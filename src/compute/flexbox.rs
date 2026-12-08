@@ -1766,7 +1766,17 @@ fn determine_container_main_size(
                                 .maybe_clamp(Some(item.resolved_minimum_main_size), item.max_size.main(constants.dir))
                                 + item.margin.main_axis_sum(constants.dir);
                             if floor_by_largest_item {
-                                largest_item_size = f32_max(largest_item_size, size);
+                                // Chrome floors by the item's content contribution, which neither drops the
+                                // contribution of a grow:0 item nor applies the clamp above.
+                                // See flex_intrinsic_zero_grow_wrap_floors_by_content_contribution.
+                                let unclamped_contribution = if flex_fraction > 0.0 {
+                                    f32_max(1.0, item.flex_grow) * flex_fraction
+                                } else {
+                                    flex_contribution
+                                };
+                                let unclamped_size =
+                                    item.flex_basis + unclamped_contribution + item.margin.main_axis_sum(constants.dir);
+                                largest_item_size = f32_max(largest_item_size, unclamped_size);
                             }
                             size
                         })

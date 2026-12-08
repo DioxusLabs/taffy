@@ -1,0 +1,13 @@
+<test name="flex_intrinsic_zero_grow_wrap_floors_by_content_contribution__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" box-sizing="content-box" direction="ltr" position="absolute" flex-wrap="wrap" width="max-content" height="100px">
+      <div box-sizing="content-box" direction="ltr" position="relative" flex-basis="0px" width="200px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="100">
+      <node x="0" y="0" width="0" height="100"/>
+    </node>
+  </expectations>
+</test>
