@@ -1381,7 +1381,6 @@ mod tests {
                         available_space: Size::MAX_CONTENT,
                         vertical_margins_are_collapsible: Line::FALSE,
                     };
-                    // Prime a cache entry from layout without an inherited context.
                     tree.as_layout_tree().compute_child_layout(block, inputs);
                     for _ in 0..2 {
                         let mut bfc = BlockFormattingContext::new();
