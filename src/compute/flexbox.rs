@@ -2020,7 +2020,7 @@ fn determine_hypothetical_cross_size(
         let transferred_min_cross = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
         let transferred_max_cross = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).cross(constants.dir);
 
-        let child_cross = child
+        let mut child_cross = child
             .size
             .cross(constants.dir)
             .maybe_clamp(transferred_min_cross, transferred_max_cross)
@@ -2036,8 +2036,8 @@ fn determine_hypothetical_cross_size(
 
         // A cross size that is a sizing keyword (min-content, max-content, fit-content,
         // fit-content(...)) determines the available space constraint the item is measured under.
-        // The `stretch` keyword is not resolved here: it stretches to the flex line, which is
-        // handled in `determine_used_cross_size`
+        // A definite stretch-fit cross size participates in the hypothetical measurement. Final
+        // stretching uses the flex line in `determine_used_cross_size` and may grow beyond this size.
         let cross_stretch_size = constants
             .node_inner_size
             .cross(constants.dir)
@@ -2051,6 +2051,11 @@ fn determine_hypothetical_cross_size(
             |val, basis| tree.calc(val, basis),
         ) {
             Some(SizingKeywordResolution::Measure(available)) => available,
+            Some(SizingKeywordResolution::Exact(size)) => {
+                child_cross =
+                    Some(size).maybe_clamp(transferred_min_cross, transferred_max_cross).maybe_max(padding_border_sum);
+                child_available_cross
+            }
             _ => child_available_cross,
         };
 
