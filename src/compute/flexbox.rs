@@ -310,9 +310,9 @@ pub fn compute_flexbox_layout(
         && (styled_based_known_dimensions.height.is_some() || inputs.axis == RequestedAxis::Horizontal)
     {
         let dir = style.flex_direction();
-        let cross_size = styled_based_known_dimensions.cross(dir).map(|size| {
-            resolve_outer_cross_size(size, min_size.cross(dir), max_size.cross(dir), padding_border_sum.cross(dir))
-        });
+        let cross_size = styled_based_known_dimensions
+            .cross(dir)
+            .map(|size| size.maybe_clamp(min_size.cross(dir), max_size.cross(dir)).max(padding_border_sum.cross(dir)));
         let size = styled_based_known_dimensions.with_cross(dir, cross_size).unwrap_or(Size::ZERO);
         return LayoutOutput::from_outer_size(size);
     }
@@ -2561,24 +2561,17 @@ fn determine_container_cross_size(
     let total_line_cross_size: f32 = flex_lines.iter().map(|line| line.cross_size).sum::<f32>();
 
     let cross_inset = constants.content_box_inset.cross_axis_sum(constants.dir);
-    let outer_container_size = resolve_outer_cross_size(
-        node_size.cross(constants.dir).unwrap_or(total_line_cross_size + total_cross_axis_gap + cross_inset),
-        constants.min_size.cross(constants.dir),
-        constants.max_size.cross(constants.dir),
-        constants.padding_border_sum.cross(constants.dir),
-    );
+    let outer_container_size = node_size
+        .cross(constants.dir)
+        .unwrap_or(total_line_cross_size + total_cross_axis_gap + cross_inset)
+        .maybe_clamp(constants.min_size.cross(constants.dir), constants.max_size.cross(constants.dir))
+        .max(constants.padding_border_sum.cross(constants.dir));
     let inner_container_size = f32_max(outer_container_size - cross_inset, 0.0);
 
     constants.container_size.set_cross(constants.dir, outer_container_size);
     constants.inner_container_size.set_cross(constants.dir, inner_container_size);
 
     total_line_cross_size
-}
-
-/// Resolve the used outer cross size for both size-only measurement and full layout.
-#[inline]
-fn resolve_outer_cross_size(size: f32, min_size: Option<f32>, max_size: Option<f32>, padding_border_sum: f32) -> f32 {
-    size.maybe_clamp(min_size, max_size).max(padding_border_sum)
 }
 
 /// Align all flex lines per `align-content`.
