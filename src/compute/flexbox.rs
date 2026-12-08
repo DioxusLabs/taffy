@@ -302,27 +302,31 @@ pub fn compute_flexbox_layout(
     let styled_based_known_dimensions =
         known_dimensions.or(min_max_definite_size.or(clamped_style_size).maybe_max(padding_border_sum));
 
-    // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
-    // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
-        if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            return LayoutOutput::from_outer_size(Size { width, height });
-        }
-
-        // We can also short-circuit if the width is known and only the width has been requested.
-        if inputs.axis == RequestedAxis::Horizontal {
-            if let Some(width) = styled_based_known_dimensions.width {
-                return LayoutOutput::from_outer_size(Size { width, height: 0.0 });
+    // Skip layout when both dimensions are known, or when only the known width was requested.
+    if run_mode == RunMode::ComputeSize
+        && styled_based_known_dimensions.width.is_some()
+        && (styled_based_known_dimensions.height.is_some() || inputs.axis == RequestedAxis::Horizontal)
+    {
+        let dir = style.flex_direction();
+        let cross_size = styled_based_known_dimensions.cross(dir).map(|size| {
+            let mut inset = padding + border;
+            let mut gutter = 0.0;
+            if style.overflow().main(dir) == Overflow::Scroll {
+                gutter = style.scrollbar_width();
+                if dir.is_row() {
+                    inset.bottom += gutter;
+                } else if style.direction().is_rtl() {
+                    inset.left += gutter;
+                } else {
+                    inset.right += gutter;
+                }
             }
-        }
-    }
-
-    // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
-    // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
-        if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
-            return LayoutOutput::from_outer_size(Size { width, height });
-        }
+            // Match full layout's rounding when subtracting the scrollbar gutter.
+            let floor = inset.cross_axis_sum(dir) - gutter;
+            size.maybe_clamp(min_size.cross(dir), max_size.cross(dir)).max(floor)
+        });
+        let size = styled_based_known_dimensions.with_cross(dir, cross_size).unwrap_or(Size::ZERO);
+        return LayoutOutput::from_outer_size(size);
     }
 
     debug_log!("FLEX:", dbg:style.flex_direction());
@@ -413,12 +417,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     // If container size is undefined, determine the container's main size
     // and then re-resolve gaps based on newly determined size
     debug_log!("determine_container_main_size");
-    if let Some(inner_main_size) = constants.node_inner_size.main(constants.dir) {
-        let outer_main_size = inner_main_size + constants.content_box_inset.main_axis_sum(constants.dir);
-        constants.inner_container_size.set_main(constants.dir, inner_main_size);
-        constants.container_size.set_main(constants.dir, outer_main_size);
-    } else {
-        // Sets constants.container_size and constants.outer_container_size
+    if constants.node_outer_size.main(constants.dir).is_none() {
         determine_container_main_size(tree, available_space, &mut flex_lines, &mut constants);
         constants.node_inner_size.set_main(constants.dir, Some(constants.inner_container_size.main(constants.dir)));
         constants.node_outer_size.set_main(constants.dir, Some(constants.container_size.main(constants.dir)));
@@ -607,11 +606,7 @@ fn compute_empty_container_layout(
 
     let available_space = determine_available_space(known_dimensions, available_space, &constants);
 
-    if let Some(inner_main_size) = constants.node_inner_size.main(dir) {
-        let outer_main_size = inner_main_size + constants.content_box_inset.main_axis_sum(dir);
-        constants.inner_container_size.set_main(dir, inner_main_size);
-        constants.container_size.set_main(dir, outer_main_size);
-    } else {
+    if constants.node_outer_size.main(dir).is_none() {
         determine_container_main_size(tree, available_space, &mut [], &mut constants);
     }
 
@@ -749,8 +744,9 @@ fn compute_constants(
     let has_definite_cross_size = known_cross_size_is_definite && known_dimensions.cross(dir).is_some();
     let gap = style.gap().resolve_or_zero(node_inner_size.or(Size::zero()), |val, basis| tree.calc(val, basis));
 
-    let container_size = Size::zero();
-    let inner_container_size = Size::zero();
+    // Keep the known outer main size rather than reconstructing it from the inner size.
+    let container_size = Size::ZERO.with_main(dir, node_outer_size.main(dir).unwrap_or(0.0));
+    let inner_container_size = Size::ZERO.with_main(dir, node_inner_size.main(dir).unwrap_or(0.0));
 
     AlgoConstants {
         dir,
