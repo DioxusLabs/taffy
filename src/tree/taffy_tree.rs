@@ -1082,6 +1082,17 @@ mod tests {
                     20.0,
                     25.0,
                 ),
+                (
+                    Style {
+                        padding: Rect { top: length(2.1), ..Rect::zero() },
+                        border: Rect { bottom: length(10.2), ..Rect::zero() },
+                        overflow: Point { x: Overflow::Scroll, y: Overflow::Visible },
+                        scrollbar_width: 6.0,
+                        ..Style::DEFAULT
+                    },
+                    10.0,
+                    2.1_f32 + (10.2_f32 + 6.0) - 6.0,
+                ),
             ];
             for (style, known_height, expected_height) in cases {
                 assert_flex_size(style, known_size(known_height), RequestedAxis::Both, expected_size(expected_height));

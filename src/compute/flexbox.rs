@@ -193,8 +193,6 @@ struct AlgoConstants {
     content_box_inset: Rect<f32>,
     /// The border and scrollbar gutters surrounding the padding box.
     padding_box_inset: Rect<f32>,
-    /// The minimum border-box size imposed by padding and border, excluding scrollbar gutters.
-    padding_border_sum: Size<f32>,
     /// The resolved padding used for scrollable overflow contributions.
     #[cfg(feature = "content_size")]
     padding: Rect<f32>,
@@ -310,9 +308,23 @@ pub fn compute_flexbox_layout(
         && (styled_based_known_dimensions.height.is_some() || inputs.axis == RequestedAxis::Horizontal)
     {
         let dir = style.flex_direction();
-        let cross_size = styled_based_known_dimensions
-            .cross(dir)
-            .map(|size| size.maybe_clamp(min_size.cross(dir), max_size.cross(dir)).max(padding_border_sum.cross(dir)));
+        let cross_size = styled_based_known_dimensions.cross(dir).map(|size| {
+            let mut inset = padding + border;
+            let mut gutter = 0.0;
+            if style.overflow().main(dir) == Overflow::Scroll {
+                gutter = style.scrollbar_width();
+                if dir.is_row() {
+                    inset.bottom += gutter;
+                } else if style.direction().is_rtl() {
+                    inset.left += gutter;
+                } else {
+                    inset.right += gutter;
+                }
+            }
+            // Match full layout's rounding when subtracting the scrollbar gutter.
+            let floor = inset.cross_axis_sum(dir) - gutter;
+            size.maybe_clamp(min_size.cross(dir), max_size.cross(dir)).max(floor)
+        });
         let size = styled_based_known_dimensions.with_cross(dir, cross_size).unwrap_or(Size::ZERO);
         return LayoutOutput::from_outer_size(size);
     }
@@ -761,7 +773,6 @@ fn compute_constants(
         gap,
         content_box_inset,
         padding_box_inset,
-        padding_border_sum,
         #[cfg(feature = "content_size")]
         padding,
         scrollbar_gutter,
@@ -2560,13 +2571,16 @@ fn determine_container_cross_size(
     let total_cross_axis_gap = sum_axis_gaps(constants.gap.cross(constants.dir), flex_lines.len());
     let total_line_cross_size: f32 = flex_lines.iter().map(|line| line.cross_size).sum::<f32>();
 
-    let cross_inset = constants.content_box_inset.cross_axis_sum(constants.dir);
+    let padding_border_sum = constants.content_box_inset.cross_axis_sum(constants.dir);
+    let cross_scrollbar_gutter = constants.scrollbar_gutter.cross(constants.dir);
+    let min_cross_size = constants.min_size.cross(constants.dir);
+    let max_cross_size = constants.max_size.cross(constants.dir);
     let outer_container_size = node_size
         .cross(constants.dir)
-        .unwrap_or(total_line_cross_size + total_cross_axis_gap + cross_inset)
-        .maybe_clamp(constants.min_size.cross(constants.dir), constants.max_size.cross(constants.dir))
-        .max(constants.padding_border_sum.cross(constants.dir));
-    let inner_container_size = f32_max(outer_container_size - cross_inset, 0.0);
+        .unwrap_or(total_line_cross_size + total_cross_axis_gap + padding_border_sum)
+        .maybe_clamp(min_cross_size, max_cross_size)
+        .max(padding_border_sum - cross_scrollbar_gutter);
+    let inner_container_size = f32_max(outer_container_size - padding_border_sum, 0.0);
 
     constants.container_size.set_cross(constants.dir, outer_container_size);
     constants.inner_container_size.set_cross(constants.dir, inner_container_size);
