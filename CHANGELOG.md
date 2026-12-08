@@ -21,7 +21,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 - Fix premature wrapping and overlap of floats when their containing block extends beyond its block formatting context.
-- Block: preserve adjoining margins and collapse-through behavior when measuring a known-size child, so the parent's measured height matches full layout.
+- Block: preserve adjoining margins and collapse-through behavior when measuring a known-size child, so the parent's measured height matches full layout. Custom trees can specialize `LayoutBlockContainer::compute_block_child_top_margin` with `compute_block_top_margin`.
 
 ## 0.16.1
 
