@@ -1548,7 +1548,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                         // laid-out width is checked against the slot too.
                         // Returns `None` if the item doesn't fit beside the floats at this position.
                         let check_laid_out_width = (item.is_table || item.is_compressible_replaced) && !is_stretch;
-                        let fit_to_height = |tree: &mut Tree, mut slot: BfcSlot, after: Option<usize>| {
+                        let fit_to_slot = |tree: &mut Tree, mut slot: BfcSlot, after: Option<usize>| {
                             if slot.height == f32::INFINITY && !check_laid_out_width {
                                 return Some(slot);
                             }
@@ -1596,7 +1596,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                             );
                             let Some(segment_id) = slot.segment_id else { break slot };
                             if fits_in_slot(&slot) {
-                                if let Some(slot) = fit_to_height(tree, slot, slot_segment) {
+                                if let Some(slot) = fit_to_slot(tree, slot, slot_segment) {
                                     break slot;
                                 }
                             }
