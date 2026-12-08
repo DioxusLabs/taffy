@@ -137,7 +137,7 @@ use crate::style::{FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "grid")]
 use crate::style::{GridContainerStyle, GridItemStyle};
 #[cfg(feature = "block_layout")]
-use crate::{BlockContainerStyle, BlockContext, BlockItemStyle};
+use crate::{BlockContainerStyle, BlockContext, BlockItemStyle, CollapsibleMarginSet};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -384,6 +384,20 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     ) -> LayoutOutput {
         let _ = block_ctx;
         self.compute_child_layout(node_id, inputs)
+    }
+
+    /// Measure only the child's top margin strut when its size is already known.
+    ///
+    /// Trees dispatching to the block algorithm can use [`crate::compute_block_top_margin`] to
+    /// avoid measuring children that cannot affect the strut.
+    fn compute_block_child_top_margin(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> CollapsibleMarginSet {
+        let inputs = LayoutInput { run_mode: RunMode::ComputeSize, axis: crate::RequestedAxis::Both, ..inputs };
+        self.compute_block_child_layout(node_id, inputs, block_ctx).top_margin
     }
 }
 

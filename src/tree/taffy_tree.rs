@@ -26,7 +26,9 @@ use crate::compute::{
 };
 
 #[cfg(feature = "block_layout")]
-use crate::{LayoutBlockContainer, compute::compute_block_layout};
+use crate::{
+    CollapsibleMarginSet, LayoutBlockContainer, compute::compute_block_layout, compute::compute_block_top_margin,
+};
 #[cfg(feature = "flexbox")]
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
@@ -498,6 +500,21 @@ where
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
         self.compute_child_layout(node_id, inputs, block_ctx)
+    }
+
+    #[inline]
+    fn compute_block_child_top_margin(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        block_ctx: Option<&mut BlockContext<'_>>,
+    ) -> CollapsibleMarginSet {
+        if self.taffy.nodes[node_id.into()].style.display == Display::Block && self.child_count(node_id) != 0 {
+            compute_block_top_margin(self, node_id, inputs, block_ctx)
+        } else {
+            let inputs = LayoutInput { run_mode: RunMode::ComputeSize, axis: crate::RequestedAxis::Both, ..inputs };
+            self.compute_block_child_layout(node_id, inputs, block_ctx).top_margin
+        }
     }
 }
 
@@ -1160,11 +1177,18 @@ mod tests {
         }
 
         #[test]
-        fn block_measurement_stops_after_top_margin_is_resolved() {
+        fn block_measurement_only_visits_children_adjoining_the_top_margin() {
             let mut tree = TaffyTree::new();
+            let empty = tree.new_leaf(block(length(0.0), 25.0, -7.0)).unwrap();
             let first = tree.new_leaf(block(length(5.0), 20.0, 0.0)).unwrap();
             let second = tree.new_leaf(block(length(5.0), 30.0, 0.0)).unwrap();
-            let node = tree.new_with_children(block(length(10.0), 3.0, -2.0), &[first, second]).unwrap();
+            let fixed = tree.new_with_children(block(length(10.0), 3.0, -2.0), &[empty, first, second]).unwrap();
+            let root = tree
+                .new_with_children(
+                    Style { padding: Rect { top: length(1.0), ..Rect::zero() }, ..block(auto(), 0.0, 0.0) },
+                    &[fixed],
+                )
+                .unwrap();
             let measured_nodes = core::cell::RefCell::new(Vec::new());
             let mut view = TaffyView {
                 taffy: &mut tree,
@@ -1174,22 +1198,20 @@ mod tests {
                 },
             };
             let mut compute = |run_mode| {
-                let mut bfc = BlockFormattingContext::new();
-                let mut root_ctx = bfc.root_block_context();
-                let mut child_ctx = root_ctx.sub_context(0.0, FloatInsets::ZERO);
                 let inputs = LayoutInput {
                     run_mode,
-                    known_dimensions: Size { width: Some(100.0), height: Some(10.0) },
-                    vertical_margins_are_collapsible: Line::TRUE,
+                    known_dimensions: Size { width: Some(100.0), height: None },
                     ..LayoutInput::HIDDEN
                 };
-                compute_block_layout(&mut view, node, inputs, Some(&mut child_ctx))
+                view.compute_child_layout(root, inputs, None)
             };
 
             let measured = compute(RunMode::ComputeSize);
+            assert!(measured_nodes.borrow().contains(&empty));
+            assert!(measured_nodes.borrow().contains(&first));
             assert!(!measured_nodes.borrow().contains(&second), "later children cannot affect the top margin");
             let layout = compute(RunMode::PerformLayout);
-            assert_eq!(layout.top_margin, CollapsibleMarginSet::from_margin(20.0));
+            assert_eq!(layout.size.height, 27.0);
             assert_eq!(measured.size, layout.size);
             assert_eq!(measured.top_margin, layout.top_margin);
             assert_eq!(measured.bottom_margin, layout.bottom_margin);
