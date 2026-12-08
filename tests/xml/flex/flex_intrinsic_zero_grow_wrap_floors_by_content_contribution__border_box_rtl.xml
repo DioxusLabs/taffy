@@ -1,0 +1,13 @@
+<test name="flex_intrinsic_zero_grow_wrap_floors_by_content_contribution__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="rtl" position="absolute" flex-wrap="wrap" width="max-content" height="100px">
+      <div direction="rtl" position="relative" flex-basis="0px" width="200px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="100">
+      <node x="200" y="0" width="0" height="100"/>
+    </node>
+  </expectations>
+</test>

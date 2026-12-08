@@ -1575,6 +1575,8 @@ fn determine_container_main_size(
                         // not be included here), however for row containers this matches both Chrome and Firefox as of 9th March 2023.
                         // For column containers the flex base size alone is the clamping basis (as the spec says): a column item's
                         // `height` must not inflate the container's max-content size beyond the item's flex-basis.
+                        // The grow:0 cap only selects cheap content_contribution match arms: such items have no
+                        // positive flex-fraction contribution, so the cap no longer changes their final size.
                         //
                         // Spec: https://www.w3.org/TR/css-flexbox-1/#intrinsic-item-contributions
                         // Spec modification: https://www.w3.org/TR/css-flexbox-1/#change-2016-max-contribution
@@ -1749,16 +1751,31 @@ fn determine_container_main_size(
                             // let flex_fraction = line_flex_fraction;
 
                             let flex_contribution = if item.content_flex_fraction > 0.0 {
-                                f32_max(1.0, item.flex_grow) * flex_fraction
+                                // The spec scales the contribution by a fractional grow factor. Web content relies on
+                                // factors below 1 being treated as 1, so only a factor of exactly 0 removes it.
+                                if item.flex_grow == 0.0 { 0.0 } else { f32_max(1.0, item.flex_grow) * flex_fraction }
                             } else if item.content_flex_fraction < 0.0 {
                                 let scaled_shrink_factor = f32_max(1.0, item.flex_shrink) * item.inner_flex_basis;
                                 if scaled_shrink_factor == 0.0 { 0.0 } else { scaled_shrink_factor * flex_fraction }
                             } else {
                                 0.0
                             };
-                            let size = item.flex_basis + flex_contribution + item.margin.main_axis_sum(constants.dir);
+                            // CSS Flexbox 9.9.1 step 4: clamp by the max main size floored by the min main size.
+                            let size = (item.flex_basis + flex_contribution)
+                                .maybe_clamp(Some(item.resolved_minimum_main_size), item.max_size.main(constants.dir))
+                                + item.margin.main_axis_sum(constants.dir);
                             if floor_by_largest_item {
-                                largest_item_size = f32_max(largest_item_size, size);
+                                // This floor is not in the spec: it exists for web compatibility, where a wrapping row
+                                // is never narrower than an item's content contribution. It therefore ignores both the
+                                // grow factor and the min/max clamp applied to `size` above.
+                                let unclamped_contribution = if flex_fraction > 0.0 {
+                                    f32_max(1.0, item.flex_grow) * flex_fraction
+                                } else {
+                                    flex_contribution
+                                };
+                                let unclamped_size =
+                                    item.flex_basis + unclamped_contribution + item.margin.main_axis_sum(constants.dir);
+                                largest_item_size = f32_max(largest_item_size, unclamped_size);
                             }
                             size
                         })
