@@ -415,6 +415,19 @@ struct BlockItem {
     oof_candidates: OofCandidates,
 }
 
+#[inline]
+/// Whether styles on a block establish an independent formatting context.
+pub(crate) fn establishes_new_bfc(style: &impl BlockContainerStyle) -> bool {
+    let overflow = style.overflow();
+    // Non-normal align-content and layout/paint containment create independent formatting contexts.
+    // <https://drafts.csswg.org/css-align-3/#distribution-block>
+    // <https://drafts.csswg.org/css-contain-2/#containment-layout>
+    overflow.x.is_scroll_container()
+        || overflow.y.is_scroll_container()
+        || style.align_content().keyword != AlignContentKeyword::Normal
+        || style.contain().establishes_independent_formatting_context()
+}
+
 /// Computes the layout of [`LayoutPartialTree`] according to the block layout algorithm
 pub fn compute_block_layout(
     tree: &mut impl LayoutBlockContainer,
@@ -422,20 +435,30 @@ pub fn compute_block_layout(
     inputs: LayoutInput,
     block_ctx: Option<&mut BlockContext<'_>>,
 ) -> LayoutOutput {
+    compute_block_layout_with_shared_floats(tree, node_id, inputs, block_ctx, true)
+}
+
+/// Computes block layout like [`compute_block_layout`], with the caller deciding whether floats may be in play.
+///
+/// Pass `may_share_floats = false` only when `block_ctx` holds no floats that can affect this node and
+/// its subtree places no floats into `block_ctx`. This keeps the size-only shortcuts for fixed-size blocks.
+/// [`compute_block_layout`] passes `true`.
+pub fn compute_block_layout_with_shared_floats(
+    tree: &mut impl LayoutBlockContainer,
+    node_id: NodeId,
+    inputs: LayoutInput,
+    block_ctx: Option<&mut BlockContext<'_>>,
+    may_share_floats: bool,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, parent_size, run_mode, .. } = inputs;
     let style = tree.get_block_container_style(node_id);
 
     // Pull these out earlier to avoid borrowing issues
-    let overflow = style.overflow();
-    let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
+    let establishes_new_bfc = establishes_new_bfc(&style);
+    // Even a fully sized block can place floats that affect other boxes in its inherited BFC.
+    let can_skip_children =
+        !cfg!(feature = "float_layout") || !may_share_floats || block_ctx.is_none() || establishes_new_bfc;
     let contain = style.contain();
-    // css-align-3 §5.1.1: a non-`normal` `align-content` makes a block container establish an
-    // independent formatting context. <https://drafts.csswg.org/css-align-3/#distribution-block>
-    // Layout and paint containment also establish an independent formatting context.
-    // <https://drafts.csswg.org/css-contain-2/#containment-layout>
-    let establishes_new_bfc = is_scroll_container
-        || style.align_content().keyword != AlignContentKeyword::Normal
-        || contain.establishes_independent_formatting_context();
     let aspect_ratio = style.aspect_ratio();
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
@@ -477,7 +500,7 @@ pub fn compute_block_layout(
 
     // Short-circuit layout if the container's size is fully determined by the container's size and the run mode
     // is ComputeSize (and thus the container's size is all that we're interested in)
-    if run_mode == RunMode::ComputeSize {
+    if run_mode == RunMode::ComputeSize && can_skip_children {
         if let Size { width: Some(width), height: Some(height) } = styled_based_known_dimensions {
             return LayoutOutput::from_outer_size(Size { width, height });
         }
@@ -498,6 +521,7 @@ pub fn compute_block_layout(
             node_id,
             LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
             inherited_bfc,
+            can_skip_children,
         ),
         _ => {
             let mut root_bfc = BlockFormattingContext::new();
@@ -507,6 +531,7 @@ pub fn compute_block_layout(
                 node_id,
                 LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
                 &mut root_ctx,
+                can_skip_children,
             )
         }
     };
@@ -525,6 +550,7 @@ fn compute_inner(
     node_id: NodeId,
     inputs: LayoutInput,
     #[allow(unused_mut)] mut block_ctx: &mut BlockContext<'_>,
+    can_skip_children: bool,
 ) -> LayoutOutput {
     let LayoutInput {
         known_dimensions, parent_size, available_space, run_mode, vertical_margins_are_collapsible, ..
@@ -597,9 +623,7 @@ fn compute_inner(
 
     let overflow = style.overflow();
     let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
-    let establishes_new_bfc = is_scroll_container
-        || style.align_content().keyword != AlignContentKeyword::Normal
-        || style.contain().establishes_independent_formatting_context();
+    let establishes_new_bfc = establishes_new_bfc(&style);
 
     // Determine margin collapsing behaviour
     //
@@ -647,13 +671,14 @@ fn compute_inner(
     });
 
     // Short-circuit if computing size and both dimensions known
-    if let (RunMode::ComputeSize, Some(container_outer_height)) = (run_mode, known_dimensions.height) {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: container_outer_height });
-    }
+    if run_mode == RunMode::ComputeSize && can_skip_children {
+        if let Some(height) = known_dimensions.height {
+            return LayoutOutput::from_outer_size(Size { width: container_outer_width, height });
+        }
 
-    // We can also short-circuit if the width is known and only the width has been requested.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
-        return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
+        if inputs.axis == RequestedAxis::Horizontal {
+            return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
+        }
     }
 
     // Under `SizingMode::ContentSize` the container's own `height`/`min-height` are ignored,
@@ -1348,15 +1373,19 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     // The margins of a float never collapse
                     Line::FALSE,
                 );
-                let mut item_layout = tree.perform_child_layout(
+                let mut item_layout = tree.compute_child_layout(
                     item.node_id,
-                    Size { width: item_known_width, height: item_known_height },
-                    parent_size,
-                    Size { width: item_available_width, height: AvailableSpace::MaxContent },
-                    SizingMode::InherentSize,
-                    // A float establishes a new block formatting context: its margins do not
-                    // collapse with the margins of its children
-                    Line::FALSE,
+                    LayoutInput {
+                        run_mode,
+                        sizing_mode: SizingMode::InherentSize,
+                        axis: RequestedAxis::Both,
+                        known_dimensions: Size { width: item_known_width, height: item_known_height },
+                        known_dimensions_are_definite: Size { width: true, height: true },
+                        parent_size,
+                        available_space: Size { width: item_available_width, height: AvailableSpace::MaxContent },
+                        // A float establishes a new BFC, so its children's margins do not collapse with it.
+                        vertical_margins_are_collapsible: Line::FALSE,
+                    },
                 );
                 item.oof_candidates = item_layout.oof_candidates.take();
                 let margin_box = item_layout.size + item_non_auto_margin.sum_axes();
