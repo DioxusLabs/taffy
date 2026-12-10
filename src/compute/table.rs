@@ -63,7 +63,7 @@ struct CellSizing {
     width: f32,
     /// The height the cell's content takes at that width
     height: f32,
-    /// The border-box height the cell's `height` and `min-height` styles make it at least
+    /// The border-box height the cell's `height` style makes it at least
     min_height: f32,
     /// The cell's own baseline, when it takes part in row baseline alignment
     baseline: Option<f32>,
@@ -1961,9 +1961,10 @@ fn cell_style_size(
     min_max_definite_size.or(clamped_style_size)
 }
 
-/// The border-box height a cell's `height` and `min-height` styles make it at least, if either
-/// is set. A cell's specified height is a minimum: its row grows to fit the content
-/// (CSS 2.1 §17.5.3). A percentage height has nothing to resolve against here and is ignored.
+/// The border-box height a cell's `height` style makes it at least, if it is set. A cell's
+/// specified height is a minimum: its row grows to fit the content (CSS 2.1 §17.5.3). A
+/// percentage height has nothing to resolve against here and is ignored, and so are the cell's
+/// `min-height` and `max-height`, as in browsers (CSS 2.1 §10.7 leaves their effect undefined).
 fn cell_min_height(tree: &impl LayoutTableContainer, node_id: NodeId, parent_size: Size<Option<f32>>) -> Option<f32> {
     let style = tree.get_table_child_style(node_id);
     let padding = style.padding().resolve_or_zero(parent_size.width, |v, b| tree.calc(v, b));
@@ -1973,27 +1974,7 @@ fn cell_min_height(tree: &impl LayoutTableContainer, node_id: NodeId, parent_siz
     } else {
         0.0
     };
-    let min_height = style
-        .min_size()
-        .height
-        .maybe_resolve(parent_size.height, |v, b| tree.calc(v, b))
-        .maybe_add(box_sizing_adjustment);
-    let max_height = style
-        .max_size()
-        .height
-        .maybe_resolve(parent_size.height, |v, b| tree.calc(v, b))
-        .maybe_add(box_sizing_adjustment);
-    let height = style
-        .size()
-        .height
-        .maybe_resolve(parent_size.height, |v, b| tree.calc(v, b))
-        .maybe_add(box_sizing_adjustment)
-        .maybe_clamp(min_height, max_height);
-    match (height, min_height) {
-        (Some(height), Some(min)) => Some(height.max(min)),
-        (height, None) => height,
-        (None, min) => min,
-    }
+    style.size().height.maybe_resolve(parent_size.height, |v, b| tree.calc(v, b)).maybe_add(box_sizing_adjustment)
 }
 
 /// The border-box `min-width` and `max-width` of a cell, where they are lengths
