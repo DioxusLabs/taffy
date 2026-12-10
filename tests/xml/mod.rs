@@ -38437,6 +38437,30 @@ mod table {
 
     #[cfg(feature = "table_layout")]
     #[test]
+    fn table_column_width_max_width_over_available_width__border_box_ltr() {
+        crate::run_xml_test("table", "table_column_width_max_width_over_available_width__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_column_width_max_width_over_available_width__content_box_ltr() {
+        crate::run_xml_test("table", "table_column_width_max_width_over_available_width__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_column_width_max_width_over_available_width__border_box_rtl() {
+        crate::run_xml_test("table", "table_column_width_max_width_over_available_width__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_column_width_max_width_over_available_width__content_box_rtl() {
+        crate::run_xml_test("table", "table_column_width_max_width_over_available_width__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
     fn table_column_width_min_width__border_box_ltr() {
         crate::run_xml_test("table", "table_column_width_min_width__border_box_ltr");
     }

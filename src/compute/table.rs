@@ -1632,9 +1632,7 @@ fn determine_table_width(
         Some(w) => w.max(grid_min + pb_size.width),
         None => {
             let shrink_to_fit = match available_width {
-                AvailableSpace::Definite(w) => (w - pb_size.width)
-                    .maybe_clamp(max_size.width.map(|m| m - pb_size.width), None)
-                    .clamp(grid_min, grid_max.max(grid_min)),
+                AvailableSpace::Definite(w) => (w - pb_size.width).clamp(grid_min, grid_max.max(grid_min)),
                 AvailableSpace::MaxContent => grid_max,
                 AvailableSpace::MinContent => grid_min,
             };

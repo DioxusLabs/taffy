@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    max-width on the table does not widen it past the available width
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; width: 50px;">
+  <div style="display: table; border-collapse: separate; max-width: 60px;">
+    <div style="display: table-row-group;">
+      <div style="display: table-row;">
+        <div style="display: table-cell;">HH&ZeroWidthSpace;HH&ZeroWidthSpace;HH&ZeroWidthSpace;HH</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
