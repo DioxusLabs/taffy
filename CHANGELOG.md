@@ -6,6 +6,7 @@
 
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
+- Block layout: don't size a box measured under `SizingMode::ContentSize` by its own `min-height` and `max-height`, as leaf layout already does. A block flex item's `min-height` is no longer counted in its flex base size.
 
 ## 0.16.1
 

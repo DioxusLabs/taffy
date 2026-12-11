@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A block item's min-height still sizes it in a column flex container
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flex; flex-direction: column; width: 100px;">
+  <div style="display: block; min-height: 100px;">
+    <div style="display: block; height: 10px;"></div>
+  </div>
+  <div style="display: block; height: 20px;"></div>
+</div>
+
+</body>
+</html>
