@@ -467,10 +467,14 @@ pub fn compute_block_layout(
     drop(style);
 
     // If both min and max in a given axis are set and max <= min then this determines the size in that axis
-    let min_max_definite_size = min_size.zip_map(max_size, |min, max| match (min, max) {
+    let mut min_max_definite_size = min_size.zip_map(max_size, |min, max| match (min, max) {
         (Some(min), Some(max)) if max <= min => Some(min),
         _ => None,
     });
+    // Except the height under `SizingMode::ContentSize`, which the content alone gives (see `compute_inner`)
+    if inputs.sizing_mode == SizingMode::ContentSize {
+        min_max_definite_size.height = None;
+    }
 
     let styled_based_known_dimensions =
         known_dimensions.or(min_max_definite_size).or(clamped_style_size).maybe_max(padding_border_size);
@@ -719,9 +723,14 @@ fn compute_inner(
             .max(block_ctx.floated_content_height_contribution() + resolved_content_box_inset.bottom);
     }
 
+    // Under `SizingMode::ContentSize` the content alone gives the height: the container's own
+    // `min-height` and `max-height` are ignored along with its `height`, as in leaf layout. They
+    // are the caller's to apply, as flexbox does to the item it has measured
+    let (min_height, max_height) =
+        if inputs.sizing_mode == SizingMode::InherentSize { (min_size.height, max_size.height) } else { (None, None) };
     let container_outer_height = known_dimensions
         .height
-        .unwrap_or(intrinsic_outer_height.maybe_clamp(min_size.height, max_size.height))
+        .unwrap_or(intrinsic_outer_height.maybe_clamp(min_height, max_height))
         .maybe_max(Some(padding_border_size.height));
     let final_outer_size = Size { width: container_outer_width, height: container_outer_height };
 
@@ -730,7 +739,7 @@ fn compute_inner(
     // used height. When `min-height` determines the used height, the last child's bottom
     // margin no longer adjoins the box's bottom edge, so it stays inside the box instead of
     // collapsing with the box's own bottom margin. (`max-height` has no such effect.)
-    let height_constrained_by_min_height = matches!(min_size.height, Some(h) if h > 0.0 && h >= container_outer_height);
+    let height_constrained_by_min_height = matches!(min_height, Some(h) if h > 0.0 && h >= container_outer_height);
     let own_bottom_margin_collapses_with_children =
         own_margins_collapse_with_children.end && !height_constrained_by_min_height;
 

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    min-height and max-height on a cell do not fix its height when the first is the larger
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: table; border-collapse: separate;">
+  <div style="display: table-row-group;">
+    <div style="display: table-row;">
+      <div style="display: table-cell; min-height: 60px; max-height: 10px;"><div style="display: block; width: 50px; height: 100px;"></div></div>
+    </div>
+    <div style="display: table-row;">
+      <div style="display: table-cell; height: 20px;"></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

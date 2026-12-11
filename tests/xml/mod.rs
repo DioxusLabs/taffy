@@ -38077,6 +38077,126 @@ mod table {
 
     #[cfg(feature = "table_layout")]
     #[test]
+    fn table_cell_max_height_below_content__border_box_ltr() {
+        crate::run_xml_test("table", "table_cell_max_height_below_content__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_content__content_box_ltr() {
+        crate::run_xml_test("table", "table_cell_max_height_below_content__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_content__border_box_rtl() {
+        crate::run_xml_test("table", "table_cell_max_height_below_content__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_content__content_box_rtl() {
+        crate::run_xml_test("table", "table_cell_max_height_below_content__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_height__border_box_ltr() {
+        crate::run_xml_test("table", "table_cell_max_height_below_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_height__content_box_ltr() {
+        crate::run_xml_test("table", "table_cell_max_height_below_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_height__border_box_rtl() {
+        crate::run_xml_test("table", "table_cell_max_height_below_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_max_height_below_height__content_box_rtl() {
+        crate::run_xml_test("table", "table_cell_max_height_below_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_content__border_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_content__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_content__content_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_content__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_content__border_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_content__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_content__content_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_content__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_height__border_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_height__content_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_height__border_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_height__content_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_max_height__border_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_max_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_max_height__content_box_ltr() {
+        crate::run_xml_test("table", "table_cell_min_height_above_max_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_max_height__border_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_max_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
+    fn table_cell_min_height_above_max_height__content_box_rtl() {
+        crate::run_xml_test("table", "table_cell_min_height_above_max_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "table_layout")]
+    #[test]
     fn table_cell_percent_padding__border_box_ltr() {
         crate::run_xml_test("table", "table_cell_percent_padding__border_box_ltr");
     }
