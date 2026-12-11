@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Flexbox: preserve fractional spacing when placing items along long flex lines.
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 
