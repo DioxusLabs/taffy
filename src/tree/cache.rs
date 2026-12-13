@@ -252,40 +252,48 @@ impl Cache {
         custom_measure: bool,
         can_ignore_parent_height: impl Fn() -> bool,
     ) -> Option<LayoutOutput> {
-        if self.mode != CacheMode::new(input, custom_measure) {
-            return None;
-        }
-        let key = CacheKey::from(input);
         match input.run_mode {
             RunMode::PerformLayout => {
-                self.final_layout_entry.as_ref().filter(|entry| entry.key == key).map(|e| e.content.clone())
+                // The first full layout often follows a sizing pass. In that case no
+                // layout has been stored yet, even though measurements are cached.
+                let entry = self.final_layout_entry.as_ref()?;
+                (self.mode == CacheMode::new(input, custom_measure) && entry.key == CacheKey::from(input))
+                    .then(|| entry.content.clone())
             }
             RunMode::ComputeSize => {
-                // Require every requested axis, but let a two-axis entry satisfy a single-axis
-                // request. Mask out only the unrequested axis bit before comparing parent sizes.
-                let mask = NON_SIGN_BITS_MASK | key.parent_size;
-                for (index, entry) in self.measure_entries.iter().enumerate() {
-                    // Slots fill in order until the cache is full. Only clear() removes entries.
-                    let entry = entry.as_ref()?;
-                    if entry.key.kd_available_space != key.kd_available_space {
-                        continue;
-                    }
-                    let diff = (entry.key.parent_size & mask) ^ key.parent_size;
-                    if diff & !PARENT_HEIGHT_MASK != 0
-                        || entry.key.known_dimensions_are_definite != key.known_dimensions_are_definite
-                        || (diff != 0 && !can_ignore_parent_height())
-                    {
-                        continue;
-                    }
-                    let used = self.recently_used_entries.load(Ordering::Relaxed);
-                    self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
-                    return Some(LayoutOutput::from_outer_size(entry.content));
+                if self.is_empty || self.mode != CacheMode::new(input, custom_measure) {
+                    return None;
                 }
-
-                None
+                self.get_measurement(CacheKey::from(input), can_ignore_parent_height).map(LayoutOutput::from_outer_size)
             }
             RunMode::PerformHiddenLayout => None,
         }
+    }
+
+    /// Return only the measured size so the slot search stays separate from full layout lookup.
+    fn get_measurement(&self, key: CacheKey, can_ignore_parent_height: impl Fn() -> bool) -> Option<Size<f32>> {
+        // Require every requested axis, but let a two-axis entry satisfy a single-axis
+        // request. Mask out only the unrequested axis bit before comparing parent sizes.
+        let mask = NON_SIGN_BITS_MASK | key.parent_size;
+        for (index, entry) in self.measure_entries.iter().enumerate() {
+            // Slots fill in order until the cache is full. Only clear() removes entries.
+            let entry = entry.as_ref()?;
+            if entry.key.kd_available_space != key.kd_available_space {
+                continue;
+            }
+            let diff = (entry.key.parent_size & mask) ^ key.parent_size;
+            if diff & !PARENT_HEIGHT_MASK != 0
+                || entry.key.known_dimensions_are_definite != key.known_dimensions_are_definite
+                || (diff != 0 && !can_ignore_parent_height())
+            {
+                continue;
+            }
+            let used = self.recently_used_entries.load(Ordering::Relaxed);
+            self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
+            return Some(entry.content);
+        }
+
+        None
     }
 
     /// Store a computed size in the cache
@@ -296,6 +304,35 @@ impl Cache {
 
     /// Store a result in the same measurement mode used for the lookup.
     pub(super) fn store_with_measure(
+        &mut self,
+        input: &LayoutInput,
+        layout_output: LayoutOutput,
+        custom_measure: bool,
+    ) {
+        self.store_inner::<false>(input, layout_output, custom_measure)
+    }
+
+    /// Store a known miss. Measurements only need the size and margin collapse metadata,
+    /// so avoid cloning the full layout (which can own out-of-flow descendants).
+    #[cfg(feature = "taffy_tree")]
+    pub(super) fn store_after_miss(&mut self, input: &LayoutInput, output: &LayoutOutput, custom_measure: bool) {
+        let value = if input.run_mode == RunMode::ComputeSize {
+            LayoutOutput {
+                size: output.size,
+                margins_can_collapse_through: output.margins_can_collapse_through,
+                top_margin: output.top_margin,
+                bottom_margin: output.bottom_margin,
+                ..LayoutOutput::DEFAULT
+            }
+        } else {
+            output.clone()
+        };
+        self.store_inner::<true>(input, value, custom_measure);
+    }
+
+    /// Direct stores must check for an existing entry. A known miss can skip that search.
+    #[inline]
+    fn store_inner<const AFTER_MISS: bool>(
         &mut self,
         input: &LayoutInput,
         layout_output: LayoutOutput,
@@ -331,12 +368,14 @@ impl Cache {
                     return;
                 }
                 self.is_empty = false;
-                for (index, entry) in self.measure_entries.iter_mut().enumerate() {
-                    let Some(entry) = entry else { break };
-                    if entry.key == key {
-                        entry.content = layout_output.size;
-                        *self.recently_used_entries.get_mut() |= 1 << index;
-                        return;
+                if !AFTER_MISS {
+                    for (index, entry) in self.measure_entries.iter_mut().enumerate() {
+                        let Some(entry) = entry else { break };
+                        if entry.key == key {
+                            entry.content = layout_output.size;
+                            *self.recently_used_entries.get_mut() |= 1 << index;
+                            return;
+                        }
                     }
                 }
                 while *self.recently_used_entries.get_mut() & (1 << self.next_measure_entry) != 0 {
@@ -434,6 +473,48 @@ mod tests {
 
         assert_eq!(cache.measure_entries.iter().flatten().count(), 2);
         assert_eq!(cache.get(&input(1.0)), Some(output(3.0)));
+    }
+
+    #[cfg(feature = "taffy_tree")]
+    #[test]
+    fn storing_after_a_miss_preserves_cache_contents_and_eviction_order() {
+        let mut direct = Cache::new();
+        let mut after_miss = Cache::new();
+        for i in 0..(CACHE_SIZE * 3) {
+            let query = input(i as f32);
+            assert!(direct.get(&query).is_none());
+            assert!(after_miss.get(&query).is_none());
+            let value = output(i as f32);
+            direct.store(&query, value.clone());
+            after_miss.store_after_miss(&query, &value, false);
+            assert_eq!(direct, after_miss);
+        }
+
+        // A non-cacheable result must still invalidate entries from a previous mode.
+        let query = LayoutInput { sizing_mode: SizingMode::ContentSize, ..input(1.0) };
+        let mut value = output(1.0);
+        value.margins_can_collapse_through = true;
+        direct.store(&query, value.clone());
+        after_miss.store_after_miss(&query, &value, false);
+        assert_eq!(direct, after_miss);
+        assert!(after_miss.is_empty());
+    }
+
+    #[cfg(feature = "taffy_tree")]
+    #[test]
+    fn measurement_and_layout_misses_are_independent_after_clear() {
+        let mut cache = Cache::new();
+        let measure = input(1.0);
+        let layout = LayoutInput { run_mode: RunMode::PerformLayout, ..measure };
+        for width in [10.0, 20.0] {
+            assert_eq!(cache.get(&measure), None);
+            cache.store_after_miss(&measure, &output(width), false);
+            assert_eq!(cache.get(&layout), None);
+            cache.store_after_miss(&layout, &output(width + 1.0), false);
+            assert_eq!(cache.get(&measure), Some(output(width)));
+            assert_eq!(cache.get(&layout), Some(output(width + 1.0)));
+            cache.clear();
+        }
     }
 
     #[test]

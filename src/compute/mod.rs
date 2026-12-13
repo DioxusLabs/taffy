@@ -339,6 +339,20 @@ pub fn compute_cached_layout<Tree: CacheTree + ?Sized, ComputeFunction>(
 where
     ComputeFunction: FnOnce(&mut Tree, NodeId, LayoutInput) -> LayoutOutput,
 {
+    compute_cached_layout_with_store(tree, node, inputs, compute_uncached, |tree, node, inputs, output| {
+        tree.cache_store(node, inputs, output.clone())
+    })
+}
+
+/// Use a specialized insertion path when a tree can prove the key is still absent after layout.
+#[inline(always)]
+pub(crate) fn compute_cached_layout_with_store<Tree: CacheTree + ?Sized>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+    compute_uncached: impl FnOnce(&mut Tree, NodeId, LayoutInput) -> LayoutOutput,
+    store: impl FnOnce(&mut Tree, NodeId, &LayoutInput, &LayoutOutput),
+) -> LayoutOutput {
     debug_push_node!(node);
 
     // First we check if we have a cached result for the given input
@@ -355,7 +369,7 @@ where
     let computed_size_and_baselines = compute_uncached(tree, node, inputs);
 
     // Cache result
-    tree.cache_store(node, &inputs, computed_size_and_baselines.clone());
+    store(tree, node, &inputs, &computed_size_and_baselines);
 
     debug_log!("RESULT", dbg:computed_size_and_baselines.size);
     debug_pop_node!();

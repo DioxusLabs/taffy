@@ -21,8 +21,8 @@ use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_wi
 
 use crate::CacheTree;
 use crate::compute::{
-    compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    compute_cached_layout_with_store, compute_hidden_layout, compute_leaf_layout, compute_oof_layout,
+    compute_root_layout, round_layout,
 };
 
 #[cfg(feature = "block_layout")]
@@ -266,25 +266,62 @@ impl<NodeContext> PrintTree for TaffyTree<NodeContext> {
     }
 }
 
+/// Select the leaf algorithm at compile time so that cache hits do not need to
+/// check for a callback on every node.
+pub(crate) trait LeafMeasure<Context> {
+    /// Whether a user callback can depend on arbitrary inputs.
+    const CUSTOM: bool;
+    /// Measure a leaf with the associated tree context.
+    fn measure(
+        &mut self,
+        inputs: LayoutInput,
+        id: NodeId,
+        context: Option<&mut Context>,
+        style: &Style,
+    ) -> LayoutOutput;
+}
+
+/// Default measurement for leaves without a custom callback.
+pub(crate) struct BuiltinMeasure;
+
+impl<Context> LeafMeasure<Context> for BuiltinMeasure {
+    const CUSTOM: bool = false;
+
+    fn measure(&mut self, inputs: LayoutInput, _: NodeId, _: Option<&mut Context>, style: &Style) -> LayoutOutput {
+        compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO)
+    }
+}
+
+impl<Context, F> LeafMeasure<Context> for F
+where
+    F: FnMut(LayoutInput, NodeId, Option<&mut Context>, &Style) -> LayoutOutput,
+{
+    const CUSTOM: bool = true;
+
+    fn measure(
+        &mut self,
+        inputs: LayoutInput,
+        id: NodeId,
+        context: Option<&mut Context>,
+        style: &Style,
+    ) -> LayoutOutput {
+        self(inputs, id, context, style)
+    }
+}
+
 /// View over the Taffy tree that holds the tree itself along with a reference to the context
 /// and implements LayoutTree. This allows the context to be stored outside of the TaffyTree struct
 /// which makes the lifetimes of the context much more flexible.
-pub(crate) struct TaffyView<
-    't,
-    NodeContext,
-    MeasureFunction = fn(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
-> where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
-{
+pub(crate) struct TaffyView<'t, NodeContext, MeasureFunction> {
     /// A reference to the TaffyTree
     pub(crate) taffy: &'t mut TaffyTree<NodeContext>,
-    /// Custom leaf measurement, or `None` for the built-in leaf algorithm.
-    pub(crate) measure_function: Option<MeasureFunction>,
+    /// The selected leaf measurement algorithm.
+    pub(crate) measure_function: MeasureFunction,
 }
 
 impl<NodeContext, MeasureFunction> TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     /// Compute the subtree with the selected leaf measurement and apply rounding if enabled.
     fn compute_layout(&mut self, node_id: NodeId, available_space: Size<AvailableSpace>) {
@@ -314,12 +351,7 @@ where
             return compute_hidden_layout(self, node_id);
         }
 
-        // We run the following wrapped in "compute_cached_layout", which will check the cache for an entry matching the node and inputs and:
-        //   - Return that entry if exists
-        //   - Else call the passed closure (below) to compute the result
-        //
-        // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+        let compute_uncached = |tree: &mut Self, node_id: NodeId, inputs: LayoutInput| {
             let display_mode = tree.taffy.nodes[node_id.into()].style.display;
             let has_children = tree.child_count(node_id) > 0;
 
@@ -340,14 +372,9 @@ where
                 (_, false) => {
                     let node_key = node_id.into();
                     let style = &tree.taffy.nodes[node_key].style;
-                    if let Some(measure_function) = &mut tree.measure_function {
-                        let has_context = tree.taffy.nodes[node_key].has_context;
-                        let node_context =
-                            has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
-                        measure_function(inputs, node_id, node_context, style)
-                    } else {
-                        compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO)
-                    }
+                    let has_context = tree.taffy.nodes[node_key].has_context;
+                    let node_context = has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
+                    tree.measure_function.measure(inputs, node_id, node_context, style)
                 }
             };
 
@@ -361,6 +388,11 @@ where
             }
 
             output
+        };
+        compute_cached_layout_with_store(self, node_id, inputs, compute_uncached, |tree, node_id, inputs, output| {
+            // Descendant layout cannot add measurements for this node, so the lookup
+            // already ruled out an existing entry for this key.
+            tree.taffy.nodes[node_id.into()].cache.store_after_miss(inputs, output, MeasureFunction::CUSTOM)
         })
     }
 }
@@ -368,7 +400,7 @@ where
 // TraversePartialTree impl for TaffyView
 impl<NodeContext, MeasureFunction> TraversePartialTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type ChildIter<'a>
         = TaffyTreeChildIter<'a>
@@ -393,14 +425,14 @@ where
 
 // TraverseTree impl for TaffyView
 impl<NodeContext, MeasureFunction> TraverseTree for TaffyView<'_, NodeContext, MeasureFunction> where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput
+    MeasureFunction: LeafMeasure<NodeContext>
 {
 }
 
 // LayoutPartialTree impl for TaffyView
 impl<NodeContext, MeasureFunction> LayoutPartialTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type CoreContainerStyle<'a>
         = &'a Style
@@ -437,7 +469,7 @@ where
 
 impl<NodeContext, MeasureFunction> LayoutContainingBlock for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type OofItemStyle<'a>
         = &'a Style
@@ -467,15 +499,15 @@ where
 
 impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         let node = &self.taffy.nodes[node_id.into()];
-        node.cache.get_with_parent_height_check(input, self.measure_function.is_some(), || {
+        node.cache.get_with_parent_height_check(input, MeasureFunction::CUSTOM, || {
             // Custom callbacks can inspect the entire input. Built-in layout only resolves
             // height, min-height and max-height against the parent's height.
             let style = &node.style;
-            (self.measure_function.is_none() || self.child_count(node_id) > 0)
+            (!MeasureFunction::CUSTOM || self.child_count(node_id) > 0)
                 && [style.size.height, style.min_size.height.into(), style.max_size.height.into()]
                     .iter()
                     .all(|height| matches!(height.tag(), CompactLength::AUTO_TAG | CompactLength::LENGTH_TAG))
@@ -483,7 +515,7 @@ where
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
-        self.taffy.nodes[node_id.into()].cache.store_with_measure(input, layout_output, self.measure_function.is_some())
+        self.taffy.nodes[node_id.into()].cache.store_with_measure(input, layout_output, MeasureFunction::CUSTOM)
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -494,7 +526,7 @@ where
 #[cfg(feature = "block_layout")]
 impl<NodeContext, MeasureFunction> LayoutBlockContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type BlockContainerStyle<'a>
         = &'a Style
@@ -529,7 +561,7 @@ where
 #[cfg(feature = "flexbox")]
 impl<NodeContext, MeasureFunction> LayoutFlexboxContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type FlexboxContainerStyle<'a>
         = &'a Style
@@ -554,7 +586,7 @@ where
 #[cfg(feature = "grid")]
 impl<NodeContext, MeasureFunction> LayoutGridContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type GridContainerStyle<'a>
         = &'a Style
@@ -584,7 +616,7 @@ where
 // RoundTree impl for TaffyView
 impl<NodeContext, MeasureFunction> RoundTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     #[inline(always)]
     fn get_unrounded_layout(&self, node: NodeId) -> Layout {
@@ -1007,13 +1039,13 @@ impl<NodeContext> TaffyTree<NodeContext> {
     where
         MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
     {
-        TaffyView { taffy: self, measure_function: Some(measure_function) }.compute_layout(node_id, available_space);
+        TaffyView { taffy: self, measure_function }.compute_layout(node_id, available_space);
         Ok(())
     }
 
     /// Updates the stored layout of the provided `node` and its children
     pub fn compute_layout(&mut self, node: NodeId, available_space: Size<AvailableSpace>) -> Result<(), TaffyError> {
-        TaffyView::<NodeContext> { taffy: self, measure_function: None }.compute_layout(node, available_space);
+        TaffyView { taffy: self, measure_function: BuiltinMeasure }.compute_layout(node, available_space);
         Ok(())
     }
 
@@ -1026,7 +1058,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Returns an instance of LayoutTree representing the TaffyTree
     #[cfg(test)]
     pub(crate) fn as_layout_tree(&mut self) -> impl LayoutPartialTree + CacheTree + '_ {
-        TaffyView::<NodeContext> { taffy: self, measure_function: None }
+        TaffyView { taffy: self, measure_function: BuiltinMeasure }
     }
 }
 
@@ -1139,9 +1171,9 @@ mod tests {
         let node = tree.new_leaf(Style::default()).unwrap();
         let mut view = TaffyView {
             taffy: &mut tree,
-            measure_function: Some(|inputs: LayoutInput, _, _: Option<&mut ()>, _: &Style| {
+            measure_function: |inputs: LayoutInput, _, _: Option<&mut ()>, _: &Style| {
                 LayoutOutput::from_outer_size(Size { width: inputs.parent_size.height.unwrap(), height: 0.0 })
-            }),
+            },
         };
         let mut measure =
             |height| LayoutPartialTree::compute_child_layout(&mut view, node, measurement_input(height)).size.width;
