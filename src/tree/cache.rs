@@ -259,6 +259,16 @@ impl Cache {
     /// Try to retrieve a cached result from the cache
     #[inline]
     pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
+        self.get_with_parent_height_check(input, || false)
+    }
+
+    /// Only ask the tree about height independence when it would turn a miss into a hit.
+    #[inline]
+    pub(super) fn get_with_parent_height_check(
+        &self,
+        input: &LayoutInput,
+        can_ignore_parent_height: impl Fn() -> bool,
+    ) -> Option<LayoutOutput> {
         if self.mode != CacheMode::from(input) {
             return None;
         }
@@ -272,9 +282,13 @@ impl Cache {
                     let Some(entry) = entry else { continue };
                     if entry.key.kd_available_space == key.kd_available_space
                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
-                        && entry.key.parent_size() == key.parent_size()
                         && entry.key.size_is_valid_for(&key)
                     {
+                        // Width is stored in the high half of the packed parent size.
+                        let diff = entry.key.parent_size() ^ key.parent_size();
+                        if diff != 0 && (diff >> 32 != 0 || !can_ignore_parent_height()) {
+                            continue;
+                        }
                         let used = self.recently_used_entries.load(Ordering::Relaxed);
                         self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
                         return Some(LayoutOutput::from_outer_size(entry.content));

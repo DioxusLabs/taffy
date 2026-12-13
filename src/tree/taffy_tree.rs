@@ -10,7 +10,7 @@ use slotmap::{DefaultKey, SlotMap};
 #[cfg(feature = "block_layout")]
 use crate::block::BlockContext;
 use crate::geometry::Size;
-use crate::style::{AvailableSpace, Display, Style};
+use crate::style::{AvailableSpace, CompactLength, Display, Style};
 use crate::sys::DefaultCheapStr;
 use crate::tree::{
     Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
@@ -454,7 +454,16 @@ where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.taffy.nodes[node_id.into()].cache.get(input)
+        let node = &self.taffy.nodes[node_id.into()];
+        node.cache.get_with_parent_height_check(input, || {
+            // Leaf callbacks can inspect the entire input. Built-in containers only resolve
+            // height, min-height and max-height against the parent's height.
+            let style = &node.style;
+            self.child_count(node_id) > 0
+                && [style.size.height, style.min_size.height.into(), style.max_size.height.into()]
+                    .iter()
+                    .all(|height| matches!(height.tag(), CompactLength::AUTO_TAG | CompactLength::LENGTH_TAG))
+        })
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
@@ -1036,6 +1045,79 @@ mod tests {
                 known_dimensions.unwrap_or(node_context.cloned().unwrap_or(Size::ZERO))
             },
         )
+    }
+
+    fn measurement_input(parent_height: f32) -> LayoutInput {
+        LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            axis: crate::RequestedAxis::Horizontal,
+            parent_size: Size { width: Some(600.0), height: Some(parent_height) },
+            ..LayoutInput::HIDDEN
+        }
+    }
+
+    #[test]
+    fn container_measurement_resolves_percentage_height_before_applying_aspect_ratio() {
+        let mut tree = TaffyTree::<()>::new();
+        let child = tree.new_leaf(Style::default()).unwrap();
+        let style = Style {
+            display: Display::Flex,
+            size: Size { width: auto(), height: percent(0.5) },
+            aspect_ratio: Some(2.0),
+            ..Style::default()
+        };
+        let node = tree.new_with_children(style, &[child]).unwrap();
+        let mut view = tree.as_layout_tree();
+        assert_eq!(view.compute_child_layout(node, measurement_input(200.0)).size.width, 200.0);
+        assert_eq!(view.compute_child_layout(node, measurement_input(100.0)).size.width, 100.0);
+    }
+
+    #[test]
+    fn container_measurement_resolves_percentage_height_limits() {
+        for (height, min_height, max_height) in [(0.0, percent(0.5), auto()), (500.0, auto(), percent(0.5))] {
+            let mut tree = TaffyTree::<()>::new();
+            let child = tree.new_leaf(Style::default()).unwrap();
+            let style = Style {
+                size: Size { width: length(40.0), height: length(height) },
+                min_size: Size { width: auto(), height: min_height },
+                max_size: Size { width: auto(), height: max_height },
+                ..Style::default()
+            };
+            let node = tree.new_with_children(style, &[child]).unwrap();
+            let mut view = tree.as_layout_tree();
+            let measure = |height| LayoutInput { axis: crate::RequestedAxis::Both, ..measurement_input(height) };
+            assert_eq!(view.compute_child_layout(node, measure(200.0)).size.height, 100.0);
+            assert_eq!(view.compute_child_layout(node, measure(100.0)).size.height, 50.0);
+        }
+    }
+
+    #[test]
+    fn auto_height_container_reuses_measurement_across_parent_height_changes() {
+        let mut tree = TaffyTree::<()>::new();
+        let child = tree.new_leaf(Style::default()).unwrap();
+        let node = tree.new_with_children(Style::default(), &[child]).unwrap();
+        tree.as_layout_tree().compute_child_layout(node, measurement_input(200.0));
+        assert!(!tree.dirty(child).unwrap());
+        // Clear only the child cache so a second traversal would have to repopulate it.
+        tree.as_layout_tree().cache_clear(child);
+        tree.as_layout_tree().compute_child_layout(node, measurement_input(100.0));
+        assert!(tree.dirty(child).unwrap());
+    }
+
+    #[test]
+    fn custom_leaf_measurement_can_read_parent_height_even_with_auto_size() {
+        let mut tree = TaffyTree::<()>::new();
+        let node = tree.new_leaf(Style::default()).unwrap();
+        let mut view = TaffyView {
+            taffy: &mut tree,
+            measure_function: |inputs, _, _, _| {
+                LayoutOutput::from_outer_size(Size { width: inputs.parent_size.height.unwrap(), height: 0.0 })
+            },
+        };
+        let mut measure =
+            |height| LayoutPartialTree::compute_child_layout(&mut view, node, measurement_input(height)).size.width;
+        assert_eq!(measure(200.0), 200.0);
+        assert_eq!(measure(100.0), 100.0);
     }
 
     #[test]
