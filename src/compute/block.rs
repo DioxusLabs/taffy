@@ -1542,15 +1542,23 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                         // beside its height until its height no longer reaches further floats. Like
                         // Gecko and Servo, only retry when the slot gets strictly narrower: slot widths
                         // come from float edges, so this terminates.
+                        // An item that resolves its own width (a table or replaced box that isn't
+                        // stretched) may be laid out wider than the width tested by `fits_in_slot`
+                        // (e.g. a table is never narrower than its min-content width), so its
+                        // laid-out width is checked against the slot too.
                         // Returns `None` if the item doesn't fit beside the floats at this position.
-                        let fit_to_height = |tree: &mut Tree, mut slot: BfcSlot, after: Option<usize>| {
-                            if slot.height == f32::INFINITY {
+                        let check_laid_out_width = (item.is_table || item.is_compressible_replaced) && !is_stretch;
+                        let fit_to_slot = |tree: &mut Tree, mut slot: BfcSlot, after: Option<usize>| {
+                            if slot.height == f32::INFINITY && !check_laid_out_width {
                                 return Some(slot);
                             }
                             let mut stretch_width = slot.stretch_width.max(min_auto_width).max(0.0);
                             loop {
                                 let inputs = item_inputs(tree, stretch_width);
-                                let height = tree.compute_child_layout(item.node_id, inputs).size.height;
+                                let Size { width, height } = tree.compute_child_layout(item.node_id, inputs).size;
+                                if check_laid_out_width && width > slot.border_width + FIT_TOLERANCE {
+                                    return None;
+                                }
                                 if height <= slot.height {
                                     return Some(slot);
                                 }
@@ -1567,6 +1575,9 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                                 }
                                 let narrower_stretch_width = slot.stretch_width.max(min_auto_width).max(0.0);
                                 if narrower_stretch_width >= stretch_width {
+                                    if check_laid_out_width && width > slot.border_width + FIT_TOLERANCE {
+                                        return None;
+                                    }
                                     return Some(slot);
                                 }
                                 stretch_width = narrower_stretch_width;
@@ -1585,7 +1596,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                             );
                             let Some(segment_id) = slot.segment_id else { break slot };
                             if fits_in_slot(&slot) {
-                                if let Some(slot) = fit_to_height(tree, slot, slot_segment) {
+                                if let Some(slot) = fit_to_slot(tree, slot, slot_segment) {
                                     break slot;
                                 }
                             }

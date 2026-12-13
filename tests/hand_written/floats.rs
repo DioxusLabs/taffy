@@ -276,3 +276,59 @@ fn float_avoiding_auto_margins_in_nested_block_ignore_relative_insets_and_cleara
         assert_eq!(nested_layout.margin.right, 30.0);
     }
 }
+
+/// Tests for <https://github.com/DioxusLabs/taffy/issues/1456>: a box that resolves its own width
+/// (a table) only goes beside a float if its laid-out width fits there.
+mod table_beside_float {
+    use super::*;
+
+    /// A 300px wide container holding a left float of `float_width` followed by an auto-width
+    /// table whose content is `content_width` wide. Returns the table's location and size.
+    fn table_after_float(float_width: f32, content_width: f32, table_style: Style) -> (Point<f32>, Size<f32>) {
+        let mut taffy = new_test_tree();
+        let block = |width: f32, height: f32, float: Float| Style {
+            display: Display::Block,
+            float,
+            size: Size { width: length(width), height: length(height) },
+            ..Default::default()
+        };
+        let float = taffy.new_leaf(block(float_width, 25.0, Float::Left)).unwrap();
+        let cell = taffy.new_leaf(block(content_width, 20.0, Float::None)).unwrap();
+        let table = taffy
+            .new_with_children(Style { display: Display::Block, item_is_table: true, ..table_style }, &[cell])
+            .unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Block,
+                    size: Size { width: length(300.0), height: auto() },
+                    ..Default::default()
+                },
+                &[float, table],
+            )
+            .unwrap();
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        let layout = taffy.layout(table).unwrap();
+        (layout.location, layout.size)
+    }
+
+    #[test]
+    fn table_wider_than_slot_moves_below_float() {
+        let (location, size) = table_after_float(270.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 0.0, y: 25.0 });
+        assert_eq!(size.width, 50.0);
+    }
+
+    #[test]
+    fn table_wider_than_zero_width_slot_moves_below_float() {
+        let (location, _) = table_after_float(300.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 0.0, y: 25.0 });
+    }
+
+    #[test]
+    fn table_that_fits_stays_beside_float() {
+        let (location, size) = table_after_float(250.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 250.0, y: 0.0 });
+        assert_eq!(size.width, 50.0);
+    }
+}
