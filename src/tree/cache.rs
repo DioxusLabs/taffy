@@ -26,6 +26,8 @@ const SIGN_BIT_2: u64 = 1u64 << 31;
 const BOTH_SIGN_BITS_MASK: u64 = SIGN_BIT_1 | SIGN_BIT_2;
 /// Mask of excluding the sign bits (used when setting/getting the size excluding the packed bits)
 const NON_SIGN_BITS_MASK: u64 = !BOTH_SIGN_BITS_MASK;
+/// The low half stores the parent height, excluding the axis flag in its sign bit.
+const PARENT_HEIGHT_MASK: u64 = NON_SIGN_BITS_MASK & u32::MAX as u64;
 
 /// Pack `Option<f32>` into `u32`
 #[inline(always)]
@@ -85,30 +87,9 @@ struct CacheKey {
     known_dimensions_are_definite: Size<bool>,
 }
 
-impl CacheKey {
-    #[inline(always)]
-    /// Return the parent size with the extra bits that encode the requested axis masked out
-    fn parent_size(&self) -> u64 {
-        self.parent_size & NON_SIGN_BITS_MASK
-    }
-
-    /// Return the bits that encode the requested axis
-    fn requested_axis_bits(&self) -> u64 {
-        self.parent_size & BOTH_SIGN_BITS_MASK
-    }
-
-    /// Whether a cached entry with this key contains a valid size for the axis requested by `other`.
-    /// Sizes computed for a single axis may contain garbage values in the other axis, so an entry
-    /// is only usable if it was computed for the same axis (or for both axes).
-    fn size_is_valid_for(&self, other: &CacheKey) -> bool {
-        let entry_axis = self.requested_axis_bits();
-        entry_axis == BOTH_SIGN_BITS_MASK || entry_axis == other.requested_axis_bits()
-    }
-}
-
 impl From<&LayoutInput> for CacheKey {
     fn from(input: &LayoutInput) -> Self {
-        // Pack axis enum into spare bits in the known_dimensions and available_space values
+        // Pack the requested axes into the spare sign bits of the parent size.
         let extra_bits = match input.axis {
             RequestedAxis::Horizontal => SIGN_BIT_1,
             RequestedAxis::Vertical => SIGN_BIT_2,
@@ -125,12 +106,10 @@ impl From<&LayoutInput> for CacheKey {
     }
 }
 
-/// The layout inputs that affect a node's layout but are not part of the [`CacheKey`]: the
-/// [`SizingMode`] and whether each of the node's vertical margins is collapsible, packed into a `u8`.
-///
-/// These are determined by the layout algorithm of the node's parent and by the node's own style,
-/// so they only change for a given node when one of those changes. Rather than keying every entry
-/// on them, a [`Cache`] records the single mode that all of its entries were computed with.
+/// Inputs shared by all entries in a node's cache, packed into a single byte.
+/// The parent and node styles determine sizing mode and margin collapse. The tree
+/// chooses built-in or custom leaf measurement. Switching between them invalidates
+/// cached ancestors too, as their sizes may depend on the measured leaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CacheMode(u8);
 
@@ -142,20 +121,23 @@ impl CacheMode {
     /// Set if the node's bottom margin is collapsible
     const COLLAPSIBLE_END_MARGIN_BIT: u8 = 0b100;
 
+    /// The tree uses a custom leaf callback, which may read the entire layout input.
+    const CUSTOM_MEASURE_BIT: u8 = 0b1000;
+
     /// The mode of a cache that has never been stored to. Which mode this is does not matter,
     /// as such a cache has no entries.
     const INITIAL: Self = Self(0);
-}
 
-impl From<&LayoutInput> for CacheMode {
+    /// Pack the sizing, margin collapse and leaf measurement modes for one layout pass.
     #[inline(always)]
-    fn from(input: &LayoutInput) -> Self {
+    fn new(input: &LayoutInput, custom_measure: bool) -> Self {
         let inherent_size = matches!(input.sizing_mode, SizingMode::InherentSize) as u8;
         let collapsible = input.vertical_margins_are_collapsible;
         Self(
             (inherent_size * Self::INHERENT_SIZE_BIT)
                 | (collapsible.start as u8 * Self::COLLAPSIBLE_START_MARGIN_BIT)
-                | (collapsible.end as u8 * Self::COLLAPSIBLE_END_MARGIN_BIT),
+                | (collapsible.end as u8 * Self::COLLAPSIBLE_END_MARGIN_BIT)
+                | (custom_measure as u8 * Self::CUSTOM_MEASURE_BIT),
         )
     }
 }
@@ -167,10 +149,10 @@ std::thread_local! {
 }
 
 /// The number of times that the current thread has stored a result into a non-empty [`Cache`]
-/// whose entries were computed with a different `sizing_mode` or `vertical_margins_are_collapsible`,
+/// whose entries were computed with different sizing, margin collapse or measurement modes,
 /// dropping those entries.
 ///
-/// This is expected when the layout algorithm of a node's parent has changed since the node was
+/// This is expected when the parent algorithm or measurement mode changed since the node was
 /// last laid out. It must not happen while laying out a tree whose caches started out empty: that
 /// would mean that Taffy lays a node out with more than one mode in a single pass, with each
 /// change of mode throwing away the node's cache. Taffy's test suite uses this function to check
@@ -205,7 +187,7 @@ pub struct Cache {
     next_measure_entry: u8,
     /// Tracks if all cache entries are empty
     is_empty: bool,
-    /// The `sizing_mode` and `vertical_margins_are_collapsible` inputs that all of the cache's
+    /// The sizing, margin collapse and measurement modes that all of the cache's
     /// entries were computed with. Results are only retrieved for inputs that have the same mode,
     /// and storing a result that was computed with a different mode drops the existing entries.
     mode: CacheMode,
@@ -259,7 +241,7 @@ impl Cache {
     /// Try to retrieve a cached result from the cache
     #[inline]
     pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.get_with_parent_height_check(input, || false)
+        self.get_with_parent_height_check(input, false, || false)
     }
 
     /// Only ask the tree about height independence when it would turn a miss into a hit.
@@ -267,9 +249,10 @@ impl Cache {
     pub(super) fn get_with_parent_height_check(
         &self,
         input: &LayoutInput,
+        custom_measure: bool,
         can_ignore_parent_height: impl Fn() -> bool,
     ) -> Option<LayoutOutput> {
-        if self.mode != CacheMode::from(input) {
+        if self.mode != CacheMode::new(input, custom_measure) {
             return None;
         }
         let key = CacheKey::from(input);
@@ -278,21 +261,25 @@ impl Cache {
                 self.final_layout_entry.as_ref().filter(|entry| entry.key == key).map(|e| e.content.clone())
             }
             RunMode::ComputeSize => {
+                // Require every requested axis, but let a two-axis entry satisfy a single-axis
+                // request. Mask out only the unrequested axis bit before comparing parent sizes.
+                let mask = NON_SIGN_BITS_MASK | key.parent_size;
                 for (index, entry) in self.measure_entries.iter().enumerate() {
-                    let Some(entry) = entry else { continue };
-                    if entry.key.kd_available_space == key.kd_available_space
-                        && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
-                        && entry.key.size_is_valid_for(&key)
-                    {
-                        // Width is stored in the high half of the packed parent size.
-                        let diff = entry.key.parent_size() ^ key.parent_size();
-                        if diff != 0 && (diff >> 32 != 0 || !can_ignore_parent_height()) {
-                            continue;
-                        }
-                        let used = self.recently_used_entries.load(Ordering::Relaxed);
-                        self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
-                        return Some(LayoutOutput::from_outer_size(entry.content));
+                    // Slots fill in order until the cache is full. Only clear() removes entries.
+                    let entry = entry.as_ref()?;
+                    if entry.key.kd_available_space != key.kd_available_space {
+                        continue;
                     }
+                    let diff = (entry.key.parent_size & mask) ^ key.parent_size;
+                    if diff & !PARENT_HEIGHT_MASK != 0
+                        || entry.key.known_dimensions_are_definite != key.known_dimensions_are_definite
+                        || (diff != 0 && !can_ignore_parent_height())
+                    {
+                        continue;
+                    }
+                    let used = self.recently_used_entries.load(Ordering::Relaxed);
+                    self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
+                    return Some(LayoutOutput::from_outer_size(entry.content));
                 }
 
                 None
@@ -302,11 +289,22 @@ impl Cache {
     }
 
     /// Store a computed size in the cache
+    #[inline]
     pub fn store(&mut self, input: &LayoutInput, layout_output: LayoutOutput) {
+        self.store_with_measure(input, layout_output, false);
+    }
+
+    /// Store a result in the same measurement mode used for the lookup.
+    pub(super) fn store_with_measure(
+        &mut self,
+        input: &LayoutInput,
+        layout_output: LayoutOutput,
+        custom_measure: bool,
+    ) {
         if input.run_mode == RunMode::PerformHiddenLayout {
             return;
         }
-        let mode = CacheMode::from(input);
+        let mode = CacheMode::new(input, custom_measure);
         if self.mode != mode {
             #[cfg(all(debug_assertions, feature = "std"))]
             if !self.is_empty {
@@ -333,12 +331,13 @@ impl Cache {
                     return;
                 }
                 self.is_empty = false;
-                if let Some(index) =
-                    self.measure_entries.iter().position(|entry| entry.as_ref().is_some_and(|entry| entry.key == key))
-                {
-                    self.measure_entries[index].as_mut().unwrap().content = layout_output.size;
-                    *self.recently_used_entries.get_mut() |= 1 << index;
-                    return;
+                for (index, entry) in self.measure_entries.iter_mut().enumerate() {
+                    let Some(entry) = entry else { break };
+                    if entry.key == key {
+                        entry.content = layout_output.size;
+                        *self.recently_used_entries.get_mut() |= 1 << index;
+                        return;
+                    }
                 }
                 while *self.recently_used_entries.get_mut() & (1 << self.next_measure_entry) != 0 {
                     *self.recently_used_entries.get_mut() &= !(1 << self.next_measure_entry);
@@ -453,6 +452,29 @@ mod tests {
     }
 
     #[test]
+    fn height_independence_never_relaxes_axis_or_parent_width_matching() {
+        use RequestedAxis::{Both, Horizontal, Vertical};
+        for stored in [Horizontal, Vertical, Both] {
+            let mut cache = Cache::new();
+            let initial = LayoutInput {
+                axis: stored,
+                parent_size: Size { width: Some(600.0), height: Some(200.0) },
+                ..input(60.0)
+            };
+            cache.store(&initial, output(60.0));
+            for axis in [Horizontal, Vertical, Both] {
+                let mut query = LayoutInput { axis, ..initial };
+                let expected = (stored == Both || stored == axis).then(|| output(60.0));
+                assert_eq!(cache.get(&query), expected);
+                query.parent_size.height = None;
+                assert_eq!(cache.get_with_parent_height_check(&query, false, || true), expected);
+                query.parent_size.width = Some(300.0);
+                assert_eq!(cache.get_with_parent_height_check(&query, false, || true), None);
+            }
+        }
+    }
+
+    #[test]
     fn intrinsic_width_cache_misses_when_parent_height_changes() {
         let mut cache = Cache::new();
         let initial = LayoutInput {
@@ -502,13 +524,16 @@ mod tests {
 
     #[test]
     fn cache_mode_distinguishes_every_combination_of_inputs() {
-        let mut modes = [CacheMode::INITIAL; 8];
+        let mut modes = [CacheMode::INITIAL; 16];
         for (index, mode) in modes.iter_mut().enumerate() {
-            *mode = CacheMode::from(&LayoutInput {
-                sizing_mode: if index & 1 == 0 { SizingMode::ContentSize } else { SizingMode::InherentSize },
-                vertical_margins_are_collapsible: Line { start: index & 2 != 0, end: index & 4 != 0 },
-                ..input(1.0)
-            });
+            *mode = CacheMode::new(
+                &LayoutInput {
+                    sizing_mode: if index & 1 == 0 { SizingMode::ContentSize } else { SizingMode::InherentSize },
+                    vertical_margins_are_collapsible: Line { start: index & 2 != 0, end: index & 4 != 0 },
+                    ..input(1.0)
+                },
+                index & 8 != 0,
+            );
         }
         for (index, mode) in modes.iter().enumerate() {
             assert!(!modes[..index].contains(mode));
