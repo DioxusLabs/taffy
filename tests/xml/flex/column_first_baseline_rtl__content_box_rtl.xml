@@ -1,0 +1,15 @@
+<test name="column_first_baseline_rtl__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div box-sizing="content-box" direction="rtl" position="absolute" flex-direction="column" align-items="baseline" align-content="stretch" width="180px" height="90px" row-gap="5px" column-gap="5px">
+      <div display="block" box-sizing="content-box" direction="rtl" position="relative" flex-shrink="0" width="45px" height="24px" min-width="0px" min-height="0px" padding-top="2px" padding-left="2px" padding-bottom="2px" padding-right="2px" border-top="1px" border-left="1px" border-bottom="1px" border-right="1px"/>
+      <div display="block" box-sizing="content-box" direction="rtl" position="relative" flex-shrink="0" width="60px" height="36px" min-width="0px" min-height="0px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="180" height="90">
+      <node x="120" y="0" width="51" height="30"/>
+      <node x="120" y="35" width="60" height="36"/>
+    </node>
+  </expectations>
+</test>

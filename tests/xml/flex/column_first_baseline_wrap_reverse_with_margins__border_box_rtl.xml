@@ -1,0 +1,17 @@
+<test name="column_first_baseline_wrap_reverse_with_margins__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="rtl" position="absolute" flex-direction="column" flex-wrap="wrap-reverse" align-items="baseline" align-content="stretch" width="180px" height="180px" row-gap="5px" column-gap="5px">
+      <div display="block" direction="rtl" position="relative" flex-shrink="0" width="60px" height="36px" min-width="0px" min-height="0px"/>
+      <div display="block" direction="rtl" position="relative" flex-shrink="0" width="45px" height="24px" min-width="0px" min-height="0px" margin-top="2px" margin-left="7px" margin-bottom="3px" margin-right="5px" padding-top="2px" padding-left="2px" padding-bottom="2px" padding-right="2px" border-top="1px" border-left="1px" border-bottom="1px" border-right="1px"/>
+      <div display="block" direction="rtl" position="relative" flex-shrink="0" width="38px" height="42px" min-width="0px" min-height="0px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="180" height="180">
+      <node x="7" y="0" width="60" height="36"/>
+      <node x="7" y="43" width="45" height="24"/>
+      <node x="7" y="75" width="38" height="42"/>
+    </node>
+  </expectations>
+</test>

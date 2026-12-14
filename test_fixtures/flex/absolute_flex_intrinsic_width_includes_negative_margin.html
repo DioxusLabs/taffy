@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>absolute flex intrinsic width includes negative margin</title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; width: 960px;">
+  <div style="display: block;">
+    <div style="position: absolute;">
+      <div style="padding-left: 5px; border-right: 1px solid; margin-left: -2px;"></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
