@@ -72,7 +72,7 @@ impl<S: CheapCloneStr> FromCss for GridTemplateAreas<S> {
             let mut row_column_count: u16 = 0;
             let mut rest = row_string.as_ref();
             loop {
-                rest = rest.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C'));
+                rest = rest.trim_start_matches([' ', '\t', '\n', '\r', '\x0C']);
                 let Some(first_char) = rest.chars().next() else { break };
 
                 let is_name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || !c.is_ascii();
