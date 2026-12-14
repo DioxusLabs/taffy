@@ -422,15 +422,6 @@ impl Baselines {
         Self::decode(self.last)
     }
 
-    /// The baselines of `self`, with those it lacks taken from `other`
-    #[inline]
-    pub fn union(self, other: Self) -> Self {
-        Self {
-            first: if self.first.is_nan() { other.first } else { self.first },
-            last: if self.last.is_nan() { other.last } else { self.last },
-        }
-    }
-
     /// Move both baselines by `offset`
     #[inline]
     pub fn offset(self, offset: f32) -> Self {

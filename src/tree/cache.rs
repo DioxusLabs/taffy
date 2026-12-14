@@ -369,12 +369,7 @@ impl Cache {
                     .iter()
                     .position(|entry| entry.as_ref().is_some_and(|entry| entry.key.inputs_match(&key)))
                 {
-                    // Same inputs give the same baselines, so keep the ones the existing entry holds
-                    // and the new result lacks
-                    let entry = self.measure_entries[index].as_mut().unwrap();
-                    let kept = entry.content.baselines.retain(key.requested_baselines.complement());
-                    entry.key.requested_baselines = entry.key.requested_baselines.union(key.requested_baselines);
-                    entry.content = MeasureResult { size: result.size, baselines: result.baselines.union(kept) };
+                    self.measure_entries[index] = Some(CacheEntry { key, content: result });
                     *self.recently_used_entries.get_mut() |= 1 << index;
                     return;
                 }
@@ -638,8 +633,14 @@ mod tests {
         assert_eq!(cache.get(&last), None);
         assert_eq!(cache.get(&both), None);
 
-        // Storing the last baseline for the same inputs keeps the first baseline the entry already holds
+        // Storing a result for the same inputs replaces the entry, including the baselines it held
         cache.store(&last, output_with_baselines(1.0, None, Some(20.0)));
+        assert_eq!(cache.measure_entries.iter().flatten().count(), 1);
+        assert_eq!(cache.get(&last), Some(output_with_baselines(1.0, None, Some(20.0))));
+        assert_eq!(cache.get(&first), None);
+        assert_eq!(cache.get(&both), None);
+
+        cache.store(&both, output_with_baselines(1.0, Some(10.0), Some(20.0)));
         assert_eq!(cache.measure_entries.iter().flatten().count(), 1);
         assert_eq!(cache.get(&both), Some(output_with_baselines(1.0, Some(10.0), Some(20.0))));
         assert_eq!(cache.get(&first), Some(output_with_baselines(1.0, Some(10.0), None)));

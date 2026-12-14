@@ -1580,6 +1580,20 @@ mod tests {
         output
     }
 
+    fn baseline_input(run_mode: RunMode, requested_baselines: RequestedBaselines) -> LayoutInput {
+        LayoutInput {
+            run_mode,
+            sizing_mode: SizingMode::InherentSize,
+            axis: RequestedAxis::Both,
+            known_dimensions: Size::NONE,
+            known_dimensions_are_definite: Size { width: true, height: true },
+            parent_size: Size::NONE,
+            available_space: Size { width: AvailableSpace::Definite(400.0), height: AvailableSpace::MaxContent },
+            vertical_margins_are_collapsible: Line::FALSE,
+            requested_baselines,
+        }
+    }
+
     fn compute_baselines(
         tree: &mut TaffyTree<Size<f32>>,
         node: NodeId,
@@ -1587,21 +1601,7 @@ mod tests {
         requested_baselines: RequestedBaselines,
     ) -> Baselines {
         let mut view = TaffyView { taffy: tree, measure_function: baseline_measure_function };
-        let output = view.compute_child_layout(
-            node,
-            LayoutInput {
-                run_mode,
-                sizing_mode: SizingMode::InherentSize,
-                axis: RequestedAxis::Both,
-                known_dimensions: Size::NONE,
-                known_dimensions_are_definite: Size { width: true, height: true },
-                parent_size: Size::NONE,
-                available_space: Size { width: AvailableSpace::Definite(400.0), height: AvailableSpace::MaxContent },
-                vertical_margins_are_collapsible: Line::FALSE,
-                requested_baselines,
-            },
-            None,
-        );
+        let output = view.compute_child_layout(node, baseline_input(run_mode, requested_baselines), None);
         output.baselines
     }
 
@@ -1686,6 +1686,25 @@ mod tests {
             align_items: AlignItems::BASELINE,
             ..Default::default()
         });
+    }
+
+    #[test]
+    fn alternating_baseline_requests_share_a_measurement() {
+        let (mut tree, container) = baseline_tree(Style { display: Display::Block, ..Default::default() });
+        let cached = |tree: &TaffyTree<Size<f32>>, requested| {
+            let input = baseline_input(RunMode::ComputeSize, requested);
+            tree.nodes[container.into()].cache.get(&input).map(|output| output.baselines)
+        };
+
+        let first = compute_baselines(&mut tree, container, RunMode::ComputeSize, RequestedBaselines::FIRST);
+        assert_eq!(cached(&tree, RequestedBaselines::LAST), None);
+
+        // The request for the other baseline measures both, so neither request misses afterwards
+        let last = compute_baselines(&mut tree, container, RunMode::ComputeSize, RequestedBaselines::LAST);
+        assert_eq!(first.last(), None);
+        assert_eq!(last.first(), None);
+        assert_eq!(cached(&tree, RequestedBaselines::FIRST), Some(first));
+        assert_eq!(cached(&tree, RequestedBaselines::LAST), Some(last));
     }
 
     #[test]
