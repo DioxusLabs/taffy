@@ -1,0 +1,59 @@
+<test name="flex_row_cross_height_keywords_main_size__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="ltr" position="absolute" height="320px">
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="min-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="min-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="max-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="max-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="max-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="max-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="fit-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="fit-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="fit-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="fit-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" align-self="flex-start" height="stretch">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" writing-mode="vertical-lr" position="relative" height="stretch">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="220" height="320">
+      <node x="0" y="0" width="40" height="60"/>
+      <node x="40" y="0" width="40" height="60"/>
+      <node x="80" y="0" width="10" height="240"/>
+      <node x="90" y="0" width="10" height="240"/>
+      <node x="100" y="0" width="10" height="500"/>
+      <node x="110" y="0" width="10" height="500"/>
+      <node x="120" y="0" width="10" height="240"/>
+      <node x="130" y="0" width="10" height="240"/>
+      <node x="140" y="0" width="20" height="320"/>
+      <node x="160" y="0" width="20" height="320"/>
+      <node x="180" y="0" width="20" height="320"/>
+      <node x="200" y="0" width="20" height="320"/>
+    </node>
+  </expectations>
+</test>

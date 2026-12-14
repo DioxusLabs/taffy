@@ -1,0 +1,59 @@
+<test name="flex_column_cross_width_keywords_main_size__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="ltr" position="absolute" flex-direction="column" width="320px">
+      <text direction="ltr" position="relative" align-self="flex-start" width="min-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="min-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="max-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="max-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="max-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="max-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="fit-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="fit-content">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="fit-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="fit-content">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="stretch">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+      <text direction="ltr" position="relative" width="stretch">
+        XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXXXXXXXXXXXX​XXXXXXXXXX
+      </text>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="320" height="220">
+      <node x="0" y="0" width="60" height="40"/>
+      <node x="0" y="40" width="60" height="40"/>
+      <node x="0" y="80" width="240" height="10"/>
+      <node x="0" y="90" width="240" height="10"/>
+      <node x="0" y="100" width="500" height="10"/>
+      <node x="0" y="110" width="500" height="10"/>
+      <node x="0" y="120" width="240" height="10"/>
+      <node x="0" y="130" width="240" height="10"/>
+      <node x="0" y="140" width="320" height="20"/>
+      <node x="0" y="160" width="320" height="20"/>
+      <node x="0" y="180" width="320" height="20"/>
+      <node x="0" y="200" width="320" height="20"/>
+    </node>
+  </expectations>
+</test>

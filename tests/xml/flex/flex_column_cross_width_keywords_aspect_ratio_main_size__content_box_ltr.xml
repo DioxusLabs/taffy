@@ -1,0 +1,51 @@
+<test name="flex_column_cross_width_keywords_aspect_ratio_main_size__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div box-sizing="content-box" direction="ltr" position="absolute" flex-direction="column" width="150px">
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="min-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" width="min-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="max-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" width="max-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="fit-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" width="fit-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="min-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="fit-content" aspect-ratio="1">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text box-sizing="content-box" direction="ltr" position="relative" align-self="flex-start" width="fit-content" aspect-ratio="1" padding-top="0px" padding-left="20px" padding-bottom="0px" padding-right="20px">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+      <text direction="ltr" position="relative" align-self="flex-start" width="fit-content" aspect-ratio="1" padding-top="0px" padding-left="20px" padding-bottom="0px" padding-right="20px">
+        XXXXXX​XXXXXX​XXXXXX​XXXXXX
+      </text>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="150" height="1760">
+      <node x="0" y="0" width="60" height="60"/>
+      <node x="0" y="60" width="60" height="60"/>
+      <node x="0" y="120" width="240" height="240"/>
+      <node x="0" y="360" width="240" height="240"/>
+      <node x="0" y="600" width="150" height="150"/>
+      <node x="0" y="750" width="150" height="150"/>
+      <node x="0" y="900" width="400" height="400"/>
+      <node x="0" y="1300" width="200" height="200"/>
+      <node x="0" y="1500" width="150" height="110"/>
+      <node x="0" y="1610" width="150" height="150"/>
+    </node>
+  </expectations>
+</test>
