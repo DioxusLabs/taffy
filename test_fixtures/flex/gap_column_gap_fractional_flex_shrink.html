@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Column gap with flex-shrink factors summing to less than one
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 100px; height: 40px; column-gap: 20px;">
+  <div style="flex: 0 0.25 60px;"></div>
+  <div style="flex: 0 0.25 60px;"></div>
+</div>
+
+</body>
+</html>
