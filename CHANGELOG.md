@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- CSS parser: `GridTemplateAreas` now implements `FromStr`, parsing the value of the `grid-template-areas` property (requires the `parse` feature).
+
 ### Fixed
 
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.

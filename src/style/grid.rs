@@ -49,6 +49,106 @@ pub struct GridTemplateArea<CustomIdent: CheapCloneStr> {
     pub column_end: u16,
 }
 
+#[cfg(feature = "parse")]
+impl<S: CheapCloneStr> FromCss for GridTemplateAreas<S> {
+    /// Parses `none | <string>+`. `none` is parsed as an empty template.
+    fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
+        if parser.try_parse(|parser| parser.expect_ident_matching("none")).is_ok() {
+            return Ok(Self { areas: Vec::new(), row_count: 0, column_count: 0 });
+        }
+
+        let mut areas: Vec<GridTemplateArea<S>> = Vec::new();
+        // The number of cells covered by each area. Used to check that areas are rectangular.
+        let mut area_cell_counts: Vec<u32> = Vec::new();
+        let mut row_count: u16 = 0;
+        let mut column_count: u16 = 0;
+
+        while !parser.is_exhausted() {
+            let row_string = parser.expect_string_cloned()?;
+            // Lines are 1-indexed, so the end line of the last track is one greater than the track count
+            let row =
+                row_count.checked_add(1).filter(|row| *row < u16::MAX).ok_or_else(CssParseError::unexpected_token)?;
+
+            let mut row_column_count: u16 = 0;
+            let mut rest = row_string.as_ref();
+            loop {
+                rest = rest.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C'));
+                let Some(first_char) = rest.chars().next() else { break };
+
+                let is_name_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-' || !c.is_ascii();
+                let token_len = if first_char == '.' {
+                    rest.find(|c: char| c != '.').unwrap_or(rest.len())
+                } else if is_name_char(first_char) {
+                    rest.find(|c: char| !is_name_char(c)).unwrap_or(rest.len())
+                } else {
+                    return Err(CssParseError::unexpected_token());
+                };
+                let (token, remainder) = rest.split_at(token_len);
+                rest = remainder;
+
+                let column = row_column_count
+                    .checked_add(1)
+                    .filter(|column| *column < u16::MAX)
+                    .ok_or_else(CssParseError::unexpected_token)?;
+                row_column_count = column;
+                if first_char == '.' {
+                    continue;
+                }
+
+                match areas.iter().position(|area| area.name.as_ref() == token) {
+                    Some(index) => {
+                        let area = &mut areas[index];
+                        area.row_end = row + 1;
+                        area.column_start = area.column_start.min(column);
+                        area.column_end = area.column_end.max(column + 1);
+                        area_cell_counts[index] += 1;
+                    }
+                    None => {
+                        areas.push(GridTemplateArea {
+                            name: S::from(token),
+                            row_start: row,
+                            row_end: row + 1,
+                            column_start: column,
+                            column_end: column + 1,
+                        });
+                        area_cell_counts.push(1);
+                    }
+                }
+            }
+
+            // Every row must have the same (non-zero) number of columns
+            if row_column_count == 0 || (row_count > 0 && row_column_count != column_count) {
+                return Err(CssParseError::unexpected_token());
+            }
+            column_count = row_column_count;
+            row_count = row;
+        }
+
+        if row_count == 0 {
+            return Err(CssParseError::from_basic_kind(cssparser::BasicParseErrorKind::EndOfInput));
+        }
+
+        // An area is a single filled-in rectangle if and only if it covers every cell of its bounding box
+        let is_rectangular = |(area, cell_count): (&GridTemplateArea<S>, &u32)| {
+            let rows = (area.row_end - area.row_start) as u32;
+            let columns = (area.column_end - area.column_start) as u32;
+            rows * columns == *cell_count
+        };
+        if !areas.iter().zip(&area_cell_counts).all(is_rectangular) {
+            return Err(CssParseError::unexpected_token());
+        }
+
+        Ok(Self { areas, row_count, column_count })
+    }
+}
+#[cfg(feature = "parse")]
+impl<S: CheapCloneStr> core::str::FromStr for GridTemplateAreas<S> {
+    type Err = ParseError;
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        parse_css_str_entirely(input)
+    }
+}
+
 /// Defines a named grid line
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -1877,6 +1977,88 @@ mod tests {
 
         let named_span = "span 65536 line".parse::<GridPlacement<DefaultCheapStr>>().unwrap();
         assert!(matches!(named_span, GridPlacement::NamedSpan(_, u16::MAX)));
+    }
+
+    fn area(name: &str, rows: (u16, u16), columns: (u16, u16)) -> GridTemplateArea<DefaultCheapStr> {
+        GridTemplateArea {
+            name: DefaultCheapStr::from(name),
+            row_start: rows.0,
+            row_end: rows.1,
+            column_start: columns.0,
+            column_end: columns.1,
+        }
+    }
+
+    #[test]
+    fn grid_template_areas_parser_parses_areas() {
+        let template = r#""header header header" "sidebar main ." ". main footer""#;
+        assert_eq!(
+            template.parse::<GridTemplateAreas<DefaultCheapStr>>().unwrap(),
+            GridTemplateAreas {
+                areas: vec![
+                    area("header", (1, 2), (1, 4)),
+                    area("sidebar", (2, 3), (1, 2)),
+                    area("main", (2, 4), (2, 3)),
+                    area("footer", (3, 4), (3, 4)),
+                ],
+                row_count: 3,
+                column_count: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn grid_template_areas_parser_tokenizes_cells() {
+        // Any number of adjacent dots is a single null cell, and whitespace between cells is optional
+        // where the cells are otherwise distinguishable.
+        assert_eq!(
+            "'a...b' \"\tc\t.\t-d_1  \"".parse::<GridTemplateAreas<DefaultCheapStr>>().unwrap(),
+            GridTemplateAreas {
+                areas: vec![
+                    area("a", (1, 2), (1, 2)),
+                    area("b", (1, 2), (3, 4)),
+                    area("c", (2, 3), (1, 2)),
+                    area("-d_1", (2, 3), (3, 4)),
+                ],
+                row_count: 2,
+                column_count: 3,
+            }
+        );
+        assert_eq!(
+            "'. ..' '... .'".parse::<GridTemplateAreas<DefaultCheapStr>>().unwrap(),
+            GridTemplateAreas { areas: vec![], row_count: 2, column_count: 2 }
+        );
+    }
+
+    #[test]
+    fn grid_template_areas_parser_parses_none() {
+        assert_eq!(
+            "none".parse::<GridTemplateAreas<DefaultCheapStr>>().unwrap(),
+            GridTemplateAreas { areas: vec![], row_count: 0, column_count: 0 }
+        );
+    }
+
+    #[test]
+    fn grid_template_areas_parser_rejects_invalid_templates() {
+        let invalid = [
+            "",
+            "''",
+            "'  '",
+            "a",
+            "'a' none",
+            "'a b' 'c'",
+            "'a' ''",
+            "'a!'",
+            "'a, b'",
+            // Non-rectangular or disconnected areas
+            "'a a' 'a b'",
+            "'a b a'",
+            "'a' 'b' 'a'",
+            "'a b' 'b a'",
+        ];
+        for template in invalid {
+            assert!(template.parse::<GridTemplateAreas<DefaultCheapStr>>().is_err(), "{template:?} should be invalid");
+        }
     }
 
     #[test]
