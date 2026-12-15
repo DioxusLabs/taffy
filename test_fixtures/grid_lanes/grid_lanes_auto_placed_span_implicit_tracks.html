@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: an auto-placed span larger than the explicit grid creates implicit tracks
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: max-content; display: grid-lanes; grid-template-columns: 50px 50px; grid-auto-columns: 30px; fit-tolerance: 0px;">
+  <div style="grid-column: span 4; height: 20px;"></div>
+</div>
+
+</body>
+</html>
