@@ -18,6 +18,9 @@
     if (root.lang !== document.documentElement.lang || root.attributes.length !== 1) {
       throw new Error('only lang="en" is supported on <html>');
     }
+    if (fixture.querySelector("style")) {
+      throw new Error('unsupported <style> element; use style attributes instead');
+    }
 
     let hasHelper = false;
     const inlineScripts = [];
@@ -69,10 +72,8 @@
   function collectFixture(html) {
     const runnerBody = document.body;
     const fixture = fixtureParser.parseFromString(html, "text/html");
-    const styles = Array.from(fixture.querySelectorAll("style"));
     try {
       const scripts = validateFixture(fixture);
-      document.head.append(...styles);
       runnerBody.replaceWith(fixture.body);
       for (const script of scripts) {
         new Function(script.textContent)();
@@ -82,7 +83,6 @@
       return { error: String(error) };
     } finally {
       document.body.replaceWith(runnerBody);
-      for (const style of styles) style.remove();
     }
   }
 
