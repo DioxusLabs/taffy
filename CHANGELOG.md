@@ -6,6 +6,16 @@
 
 - CSS parser: `GridTemplateAreas` now implements `FromStr`, parsing the value of the `grid-template-areas` property (requires the `parse` feature).
 
+### Grid Lanes (#1270, #1474, #1272, #1274, #1275)
+
+Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) (`display: grid-lanes`) behind the new `grid_lanes` feature.
+
+- Style API: `Display::GridLanes`, `GridLanesDirection` (`Style::grid_lanes_direction`) and `FitTolerance` (`Style::fit_tolerance`). The new `GridContainerStyle` getters have default implementations.
+- Waterfall layout of items along the stacking axis.
+- Auto-placed items contribute to intrinsically sized grid-axis tracks.
+- `dense` packing (`grid-auto-flow: dense`) backfills skipped spaces.
+- Stacking-axis content distribution and self-alignment.
+
 ### Fixed
 
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.

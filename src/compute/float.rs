@@ -712,7 +712,7 @@ impl FloatContext {
             None => ContentSlot {
                 segment_id: None,
                 x: containing_block_insets.left,
-                y: min_y,
+                y: self.segments.last().map(|segment| segment.y.end).unwrap_or(min_y).max(min_y),
                 width: self.available_width - containing_block_insets.left - containing_block_insets.right,
                 height: f32::INFINITY,
             },

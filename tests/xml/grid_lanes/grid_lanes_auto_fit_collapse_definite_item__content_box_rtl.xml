@@ -1,0 +1,15 @@
+<test name="grid_lanes_auto_fit_collapse_definite_item__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" width="200px" fit-tolerance="0px" grid-template-columns="repeat(auto-fit, minmax(50px, 1fr))">
+      <div box-sizing="content-box" direction="rtl" position="relative" height="20px" grid-column-start="3"/>
+      <div box-sizing="content-box" direction="rtl" position="relative" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="20">
+      <node x="0" y="0" width="100" height="20"/>
+      <node x="100" y="0" width="100" height="20"/>
+    </node>
+  </expectations>
+</test>

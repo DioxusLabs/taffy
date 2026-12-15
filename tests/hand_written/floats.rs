@@ -332,3 +332,21 @@ mod table_beside_float {
         assert_eq!(size.width, 50.0);
     }
 }
+
+#[test]
+fn content_slot_after_last_float_segment_is_below_floats() {
+    use taffy::compute::BlockFormattingContext;
+    use taffy::style::FloatDirection;
+
+    let mut formatting_context = BlockFormattingContext::new();
+    let mut floats = formatting_context.root_block_context();
+    floats.set_width(200.0);
+    floats.place_floated_box(1, Size { width: 40.0, height: 40.0 }, 0.0, FloatDirection::Left, Clear::None, false);
+
+    let beside = floats.find_content_slot(0.0, 16.0, Clear::None, None);
+    assert_eq!((beside.x, beside.y, beside.width), (40.0, 0.0, 160.0));
+
+    let after_last = floats.find_content_slot(0.0, 16.0, Clear::None, beside.segment_id);
+    assert_eq!(after_last.segment_id, None);
+    assert_eq!((after_last.x, after_last.y, after_last.width), (0.0, 40.0, 200.0));
+}

@@ -26,6 +26,16 @@ impl AbsoluteAxis {
             AbsoluteAxis::Vertical => AbsoluteAxis::Horizontal,
         }
     }
+
+    /// Convert an `AbsoluteAxis` into an `AbstractAxis` naively assuming that the Inline axis is Horizontal
+    /// This is currently always true, but will change if Taffy ever implements the `writing_mode` property
+    #[inline]
+    pub const fn as_abstract_naive(&self) -> AbstractAxis {
+        match self {
+            AbsoluteAxis::Horizontal => AbstractAxis::Inline,
+            AbsoluteAxis::Vertical => AbstractAxis::Block,
+        }
+    }
 }
 
 impl<T> Size<T> {

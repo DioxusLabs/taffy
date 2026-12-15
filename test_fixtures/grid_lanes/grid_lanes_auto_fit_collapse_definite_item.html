@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: auto-fit keeps the track of a definitely placed item open
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 200px; display: grid-lanes; grid-template-columns: repeat(auto-fit, minmax(50px, 1fr)); fit-tolerance: 0px;">
+  <div style="grid-column: 3; height: 20px;"></div>
+  <div style="height: 20px;"></div>
+</div>
+
+</body>
+</html>

@@ -33,11 +33,15 @@ use types::{GridItem, GridTrackKind, TrackCounts};
 
 pub(crate) use types::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
 
+#[cfg(feature = "grid_lanes")]
+pub use lanes::compute_grid_lanes_layout;
 pub use types::{GridLineNames, GridLineNamesIter};
 
 mod alignment;
 mod explicit_grid;
 mod implicit_grid;
+#[cfg(feature = "grid_lanes")]
+mod lanes;
 mod placement;
 mod track_sizing;
 mod types;
@@ -747,6 +751,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             grid_area,
             Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
             container_alignment_styles,
+            InBothAbsAxis { horizontal: false, vertical: false },
             item.baseline_shim,
             direction,
             #[cfg(feature = "content_size")]

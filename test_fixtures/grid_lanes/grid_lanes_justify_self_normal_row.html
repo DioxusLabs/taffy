@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: explicit justify-self: normal behaves as start in a horizontal stacking axis
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 200px; height: 100px; display: grid-lanes; grid-lanes-direction: row; grid-template-rows: 100px; justify-items: stretch; fit-tolerance: 0px;">
+  <div style="justify-self: normal;">
+    <div style="width: 20px; height: 20px;"></div>
+  </div>
+</div>
+
+</body>
+</html>

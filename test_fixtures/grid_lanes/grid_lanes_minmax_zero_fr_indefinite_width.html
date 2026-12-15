@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: auto-placed items size minmax(0, fr) tracks under an indefinite width
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: max-content; display: grid-lanes; grid-template-columns: minmax(0px, 1fr) minmax(0px, 2fr); fit-tolerance: 0px;">
+  <div style="width: 100px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

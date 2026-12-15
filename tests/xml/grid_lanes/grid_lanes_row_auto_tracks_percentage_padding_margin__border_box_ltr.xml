@@ -1,0 +1,13 @@
+<test name="grid_lanes_row_auto_tracks_percentage_padding_margin__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" width="200px" grid-lanes-direction="row" fit-tolerance="0px" grid-template-rows="auto">
+      <div box-sizing="content-box" direction="ltr" position="relative" width="50px" height="20px" margin-top="10%" padding-top="10%"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="60">
+      <node x="0" y="20" width="50" height="40"/>
+    </node>
+  </expectations>
+</test>

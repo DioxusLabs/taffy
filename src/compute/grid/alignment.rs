@@ -97,6 +97,9 @@ pub(super) fn align_and_position_item(
     // have the container's content box as their containing block in the stacking axis.
     containing_block_size: Size<f32>,
     container_alignment_styles: InBothAbsAxis<AlignItems>,
+    // Axes where `normal` self-alignment behaves as `start` instead of `stretch` (the stacking axis of grid lanes,
+    // css-grid-3 §6.4).
+    normal_as_start: InBothAbsAxis<bool>,
     baseline_shim: f32,
     direction: Direction,
     #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
@@ -175,7 +178,11 @@ pub(super) fn align_and_position_item(
     let alignment_styles = InBothAbsAxis {
         horizontal: match justify_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.width.is_some() || size_style.width.is_sizing_keyword() || is_replaced {
+                if normal_as_start.horizontal
+                    || inherent_size.width.is_some()
+                    || size_style.width.is_sizing_keyword()
+                    || is_replaced
+                {
                     AlignSelf::START
                 } else {
                     AlignSelf::STRETCH
@@ -185,7 +192,8 @@ pub(super) fn align_and_position_item(
         },
         vertical: match align_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.height.is_some()
+                if normal_as_start.vertical
+                    || inherent_size.height.is_some()
                     || size_style.height.is_sizing_keyword()
                     || aspect_ratio.is_some()
                     || is_replaced
