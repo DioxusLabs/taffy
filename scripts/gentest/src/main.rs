@@ -21,7 +21,7 @@ use xmlwriter::{Indent, Options, XmlWriter};
 /// This bounds starting ChromeDriver, starting and quitting the browser, and loading a fixture.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-const FIXTURE_BATCH_SIZE: usize = 32;
+const FIXTURE_BATCH_SIZE: usize = 64;
 /// Allow time for measurement retries after the fixture load deadline.
 const BATCH_SCRIPT_TIMEOUT: Duration = Duration::from_secs(TIMEOUT.as_secs() + 2);
 
