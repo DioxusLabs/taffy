@@ -63,8 +63,14 @@ impl<S: CheapCloneStr> FromCss for GridTemplateAreas<S> {
         let mut row_count: u16 = 0;
         let mut column_count: u16 = 0;
 
-        while !parser.is_exhausted() {
-            let row_string = parser.expect_string_cloned()?;
+        loop {
+            // Stop at the first token that isn't a string, leaving it unconsumed (like `try_parse`, which can't
+            // be used here as it can't return the borrowed string)
+            let state = parser.state();
+            let Ok(row_string) = parser.expect_string() else {
+                parser.reset(&state);
+                break;
+            };
             // Lines are 1-indexed, so the end line of the last track is one greater than the track count
             let row =
                 row_count.checked_add(1).filter(|row| *row < u16::MAX).ok_or_else(CssParseError::unexpected_token)?;
@@ -125,7 +131,7 @@ impl<S: CheapCloneStr> FromCss for GridTemplateAreas<S> {
         }
 
         if row_count == 0 {
-            return Err(CssParseError::from_basic_kind(cssparser::BasicParseErrorKind::EndOfInput));
+            return Err(parser.new_error_for_next_token());
         }
 
         // An area is a single filled-in rectangle if and only if it covers every cell of its bounding box
@@ -2036,6 +2042,14 @@ mod tests {
             "none".parse::<GridTemplateAreas<DefaultCheapStr>>().unwrap(),
             GridTemplateAreas { areas: vec![], row_count: 0, column_count: 0 }
         );
+    }
+
+    #[test]
+    fn grid_template_areas_parser_stops_at_first_non_string_token() {
+        let mut parser = Parser::new("'a b' 'c d' / 1fr 2fr");
+        let template = GridTemplateAreas::<DefaultCheapStr>::from_css(&mut parser).unwrap();
+        assert_eq!((template.row_count, template.column_count), (2, 2));
+        assert_eq!(parser.next(), Ok(&Token::Delim('/')));
     }
 
     #[test]
