@@ -274,6 +274,7 @@ function describeElement(e) {
       // which preserves line names that TrackSizingParser does not handle
       gridTemplateRows: e.style.gridTemplateRows || undefined,
       gridTemplateColumns: e.style.gridTemplateColumns || undefined,
+      gridTemplateAreas: e.style.gridTemplateAreas || undefined,
       gridAutoRows: parseGridTrackDefinitions(e.style.gridAutoRows),
       gridAutoColumns: parseGridTrackDefinitions(e.style.gridAutoColumns),
       gridAutoFlow: parseGridAutoFlow(e.style.gridAutoFlow),

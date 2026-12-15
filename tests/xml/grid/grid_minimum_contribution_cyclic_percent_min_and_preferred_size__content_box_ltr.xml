@@ -1,7 +1,7 @@
 <test name="grid_minimum_contribution_cyclic_percent_min_and_preferred_size__content_box_ltr" use-rounding="true">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" width="50px" height="50px" grid-auto-flow="row" grid-template-rows="auto" grid-template-columns="auto" grid-auto-rows="auto" grid-auto-columns="auto">
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" width="50px" height="50px" grid-auto-flow="row" grid-template-rows="auto" grid-template-columns="auto" grid-template-areas="none" grid-auto-rows="auto" grid-auto-columns="auto">
       <div display="grid" box-sizing="content-box" direction="ltr" position="relative" width="100%" height="100%" min-width="100%" min-height="100%">
         <div box-sizing="content-box" direction="ltr" position="relative" width="100px" height="100px"/>
       </div>

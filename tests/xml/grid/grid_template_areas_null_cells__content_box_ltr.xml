@@ -1,0 +1,21 @@
+<test name="grid_template_areas_null_cells__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-rows="30px 50px" grid-template-columns="20px 40px 60px" grid-template-areas="&quot;. a .&quot; &quot;b a .&quot;">
+      <div box-sizing="content-box" direction="ltr" position="relative" grid-row-start="a" grid-row-end="a" grid-column-start="a" grid-column-end="a"/>
+      <div box-sizing="content-box" direction="ltr" position="relative" grid-row-start="b" grid-row-end="b" grid-column-start="b" grid-column-end="b"/>
+      <div box-sizing="content-box" direction="ltr" position="relative"/>
+      <div box-sizing="content-box" direction="ltr" position="relative"/>
+      <div box-sizing="content-box" direction="ltr" position="relative"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="120" height="80" resolved-rows="30px 50px" resolved-columns="20px 40px 60px">
+      <node x="20" y="0" width="40" height="80"/>
+      <node x="0" y="30" width="20" height="50"/>
+      <node x="0" y="0" width="20" height="30"/>
+      <node x="60" y="0" width="60" height="30"/>
+      <node x="60" y="30" width="60" height="50"/>
+    </node>
+  </expectations>
+</test>
