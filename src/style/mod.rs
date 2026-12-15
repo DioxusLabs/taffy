@@ -31,8 +31,6 @@ pub use self::block::{BlockContainerStyle, BlockItemStyle, TextAlign};
 pub use self::flex::{FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "float_layout")]
 pub use self::float::{Clear, Float, FloatDirection};
-#[cfg(feature = "grid_lanes")]
-pub use self::grid::GridLanesDirection;
 #[cfg(feature = "grid")]
 pub use self::grid::{
     ExpandedMaxTrackSizingFunction, ExpandedMinTrackSizingFunction, GenericGridPlacement, GenericGridTemplateComponent,
@@ -40,6 +38,8 @@ pub use self::grid::{
     GridTemplateComponent, GridTemplateRepetition, GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction,
     RepetitionCount, TrackSizingFunction,
 };
+#[cfg(feature = "grid_lanes")]
+pub use self::grid::{FitTolerance, GridLanesDirection};
 #[cfg(feature = "grid")]
 pub(crate) use self::grid::{GridAreaAxis, GridAreaEnd};
 #[cfg(feature = "grid")]
@@ -862,10 +862,10 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Which axis of a grid lanes container has tracks (the other axis is the stacking axis)
     #[cfg(feature = "grid_lanes")]
     pub grid_lanes_direction: GridLanesDirection,
-    /// The tie threshold for grid lanes auto-placement. `infinite` is `LengthPercentage::length(f32::INFINITY)`;
-    /// `normal` (1em) must be resolved by the style source, as Taffy has no font-size
+    /// The tie threshold for grid lanes auto-placement. `infinite` is [`FitTolerance::INFINITE`];
+    /// `normal` (`1em`) must be resolved by the style source, as Taffy has no font-size
     #[cfg(feature = "grid_lanes")]
-    pub fit_tolerance: LengthPercentage,
+    pub fit_tolerance: FitTolerance,
 
     // Grid container named properties
     /// Defines the rectangular grid areas
@@ -962,7 +962,7 @@ impl<S: CheapCloneStr> Style<S> {
         #[cfg(feature = "grid_lanes")]
         grid_lanes_direction: GridLanesDirection::Column,
         #[cfg(feature = "grid_lanes")]
-        fit_tolerance: LengthPercentage::length(0.0),
+        fit_tolerance: FitTolerance::ZERO,
         #[cfg(feature = "grid")]
         grid_row: Line { start: GridPlacement::<S>::Auto, end: GridPlacement::<S>::Auto },
         #[cfg(feature = "grid")]
@@ -1460,7 +1460,7 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     }
     #[cfg(feature = "grid_lanes")]
     #[inline(always)]
-    fn fit_tolerance(&self) -> LengthPercentage {
+    fn fit_tolerance(&self) -> FitTolerance {
         self.fit_tolerance
     }
     #[inline(always)]
@@ -1592,7 +1592,7 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     }
     #[cfg(feature = "grid_lanes")]
     #[inline(always)]
-    fn fit_tolerance(&self) -> LengthPercentage {
+    fn fit_tolerance(&self) -> FitTolerance {
         (*self).fit_tolerance()
     }
     #[inline(always)]
@@ -1740,7 +1740,7 @@ mod tests {
             #[cfg(feature = "grid_lanes")]
             grid_lanes_direction: Default::default(),
             #[cfg(feature = "grid_lanes")]
-            fit_tolerance: crate::style::LengthPercentage::length(0.0),
+            fit_tolerance: Default::default(),
             #[cfg(feature = "grid")]
             grid_row: Line { start: GridPlacement::Auto, end: GridPlacement::Auto },
             #[cfg(feature = "grid")]
@@ -1841,6 +1841,8 @@ mod tests {
         assert_type_size::<GridAutoFlow>(1);
         #[cfg(feature = "grid_lanes")]
         assert_type_size::<GridLanesDirection>(1);
+        #[cfg(feature = "grid_lanes")]
+        assert_type_size::<FitTolerance>(8);
         assert_type_size::<MinTrackSizingFunction>(8);
         assert_type_size::<MaxTrackSizingFunction>(8);
         assert_type_size::<TrackSizingFunction>(16);

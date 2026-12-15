@@ -40,6 +40,16 @@ impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentage {
     }
 }
 
+#[cfg(feature = "grid_lanes")]
+impl MaybeResolve<Option<f32>, Option<f32>> for crate::style::FitTolerance {
+    /// Converts the given [`FitTolerance`](crate::style::FitTolerance) into an absolute length
+    /// Can return `None`
+    #[inline(always)]
+    fn maybe_resolve(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> Option<f32> {
+        self.0.maybe_resolve(context, calc)
+    }
+}
+
 impl MaybeResolve<Option<f32>, Option<f32>> for LengthPercentageAuto {
     /// Converts the given [`LengthPercentageAuto`] into an absolute length
     /// Can return `None`
@@ -103,6 +113,15 @@ impl ResolveOrZero<Option<f32>, f32> for LengthPercentage {
     /// Auto and intrinsic keywords resolve to zero; use [`MaybeResolve`] to preserve indefiniteness.
     fn resolve_or_zero(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> f32 {
         self.maybe_resolve(Some(context.unwrap_or(0.0)), calc).unwrap_or(0.0)
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl ResolveOrZero<Option<f32>, f32> for crate::style::FitTolerance {
+    /// Resolves an indefinite percentage basis as zero, preserving the absolute part of `calc()`.
+    #[inline(always)]
+    fn resolve_or_zero(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> f32 {
+        self.0.resolve_or_zero(context, calc)
     }
 }
 

@@ -28,7 +28,7 @@ pub use crate::style_helpers::{
 };
 
 #[cfg(feature = "grid_lanes")]
-pub use crate::style::GridLanesDirection;
+pub use crate::style::{FitTolerance, GridLanesDirection};
 
 #[cfg(feature = "taffy_tree")]
 pub use crate::TaffyTree;

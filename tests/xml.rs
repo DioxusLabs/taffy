@@ -440,10 +440,7 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
         #[cfg(feature = "grid_lanes")]
         grid_lanes_direction: parse_or_default(xnode.attribute("grid-lanes-direction")),
         #[cfg(feature = "grid_lanes")]
-        fit_tolerance: match xnode.attribute("fit-tolerance") {
-            Some("infinite") => LengthPercentage::length(f32::INFINITY),
-            attr => parse_or(attr, LengthPercentage::length(0.0)),
-        },
+        fit_tolerance: parse_or_default(xnode.attribute("fit-tolerance")),
 
         grid_template_rows: grid_template_rows.tracks,
         grid_template_row_names: grid_template_rows.line_names,
