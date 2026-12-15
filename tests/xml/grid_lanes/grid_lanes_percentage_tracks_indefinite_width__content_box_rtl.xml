@@ -1,0 +1,13 @@
+<test name="grid_lanes_percentage_tracks_indefinite_width__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" width="max-content" fit-tolerance="0px" grid-template-columns="50% 50%">
+      <div box-sizing="content-box" direction="rtl" position="relative" width="80px" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="160" height="20">
+      <node x="80" y="0" width="80" height="20"/>
+    </node>
+  </expectations>
+</test>
