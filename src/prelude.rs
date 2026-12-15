@@ -27,5 +27,8 @@ pub use crate::style_helpers::{
     TaffyGridLine, TaffyGridSpan, evenly_sized_tracks, flex, fr, line, minmax, repeat, span,
 };
 
+#[cfg(feature = "grid_lanes")]
+pub use crate::style::{FitTolerance, GridLanesDirection};
+
 #[cfg(feature = "taffy_tree")]
 pub use crate::TaffyTree;
