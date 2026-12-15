@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-### Added
+### Grid Lanes (#1270)
 
-- Style API and `gentest` support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) behind the new `grid_lanes` feature (#1270): `Display::GridLanes`, `GridLanesDirection`, `Style::grid_lanes_direction` / `GridContainerStyle::grid_lanes_direction()`, `FitTolerance` (`Style::fit_tolerance` / `GridContainerStyle::fit_tolerance()`, a `#[repr(transparent)]` wrapper around `LengthPercentage` with `FitTolerance::INFINITE` and `parse` support for `infinite`), and a placeholder `compute_grid_lanes_layout` stub. The new trait getters have default implementations.
+Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) (`display: grid-lanes`) behind the new `grid_lanes` feature.
+
+- Style API: `Display::GridLanes`, `GridLanesDirection` (`Style::grid_lanes_direction`) and `FitTolerance` (`Style::fit_tolerance`). The new `GridContainerStyle` getters have default implementations.
+- `compute_grid_lanes_layout` is a placeholder stub.
 
 ### Fixed
 
