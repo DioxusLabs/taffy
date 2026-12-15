@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: a dense backfill below an item closes that item's stacking-axis alignment space
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 150px; height: 120px; display: grid-lanes; grid-template-columns: 50px 50px 50px; align-items: end; fit-tolerance: 0px; grid-lanes-pack: dense; grid-auto-flow: dense;">
+  <div style="grid-column: 1; height: 100px;"></div>
+  <div style="grid-column: 2; height: 40px;"></div>
+  <div style="grid-column: 3; height: 10px;"></div>
+  <div style="grid-column: 1 / span 2; height: 20px;"></div>
+  <div style="grid-column: span 2; height: 30px;"></div>
+  <div style="height: 20px;"></div>
+</div>
+
+</body>
+</html>

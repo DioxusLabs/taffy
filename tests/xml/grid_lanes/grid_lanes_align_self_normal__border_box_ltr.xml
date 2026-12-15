@@ -1,0 +1,17 @@
+<test name="grid_lanes_align_self_normal__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" align-items="stretch" width="100px" height="200px" fit-tolerance="0px" grid-template-columns="100px">
+      <div direction="ltr" position="relative" align-self="normal">
+        <div direction="ltr" position="relative" width="20px" height="20px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="100" height="200">
+      <node x="0" y="0" width="100" height="20">
+        <node x="0" y="0" width="20" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>

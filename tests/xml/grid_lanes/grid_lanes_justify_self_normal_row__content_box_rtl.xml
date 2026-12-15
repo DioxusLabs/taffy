@@ -1,0 +1,17 @@
+<test name="grid_lanes_justify_self_normal_row__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" justify-items="stretch" width="200px" height="100px" grid-lanes-direction="row" fit-tolerance="0px" grid-template-rows="100px">
+      <div box-sizing="content-box" direction="rtl" position="relative" justify-self="normal">
+        <div box-sizing="content-box" direction="rtl" position="relative" width="20px" height="20px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="100">
+      <node x="180" y="0" width="20" height="100">
+        <node x="0" y="0" width="20" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>
