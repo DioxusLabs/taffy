@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Taffy test generator</title>
+<style>
+  ::-webkit-scrollbar { width: 15px; height: 15px; }
+  #scrollbar-probe { overflow: scroll; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+<body>
+<div id="scrollbar-probe"></div>
+<script>
+  async function collectFixture(url, loadTimeout) {
+    const frame = document.createElement("iframe");
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timed out waiting for load")), loadTimeout);
+        frame.addEventListener("load", () => {
+          clearTimeout(timer);
+          resolve();
+        }, { once: true });
+        frame.src = url;
+        document.body.append(frame);
+      });
+
+      for (let retries = 0; ; retries++) {
+        try {
+          return { description: frame.contentWindow.getTestData() };
+        } catch (error) {
+          if (retries === 3) {
+            throw new Error(`getTestData() failed: ${error}`);
+          }
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+      }
+    } catch (error) {
+      return { error: String(error) };
+    } finally {
+      frame.remove();
+    }
+  }
+
+  function collectFixtureBatch(urls, loadTimeout) {
+    return Promise.all(urls.map(url => collectFixture(url, loadTimeout)));
+  }
+</script>
+</body>
+</html>
