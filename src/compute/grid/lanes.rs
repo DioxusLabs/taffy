@@ -5,7 +5,6 @@
 //! Shares the explicit-grid, track-sizing and item-positioning machinery of [`super::compute_grid_layout`].
 //!
 //! Current limitations:
-//! - No dense packing
 //! - No stacking-axis alignment other than `start`
 //! - No stacking-axis baselines
 //! - No detailed layout info
@@ -47,8 +46,157 @@ struct LanePlacement {
 
 /// Largest running position among the tracks `start..start + span`
 #[inline(always)]
-fn max_running_position(running_positions: &[f32], start: usize, span: usize) -> f32 {
-    running_positions[start..start + span].iter().copied().fold(0.0, f32_max)
+fn max_running_position(tracks: &[TrackState], start: usize, span: usize) -> f32 {
+    tracks[start..start + span].iter().map(|track| track.running_position).fold(0.0, f32_max)
+}
+
+/// The total base size of the `span` tracks starting at `start` (gutters excluded, the same for every start line)
+fn spanned_track_size(grid_axis_tracks: &[GridTrack], start: usize, span: usize) -> f32 {
+    grid_axis_tracks[2 * start + 1..2 * (start + span)].iter().map(|track| track.base_size).sum()
+}
+
+/// Point an auto-placed item at the `span` grid-axis tracks starting at `start`
+fn set_item_grid_axis_lines(
+    item: &mut GridItem,
+    grid_axis: AbstractAxis,
+    grid_axis_counts: TrackCounts,
+    start: usize,
+    span: usize,
+) {
+    let lines = Line {
+        start: grid_axis_counts.track_to_prev_oz_line(start as u16),
+        end: grid_axis_counts.track_to_prev_oz_line((start + span) as u16),
+    };
+    let indexes = Line { start: (2 * start) as u16, end: (2 * (start + span)) as u16 };
+    match grid_axis {
+        AbstractAxis::Inline => {
+            item.column = lines;
+            item.column_indexes = indexes;
+        }
+        AbstractAxis::Block => {
+            item.row = lines;
+            item.row_indexes = indexes;
+        }
+    }
+}
+
+/// Per-track stacking-axis placement state (<https://drafts.csswg.org/css-grid-3/#grid-lanes-dense-packing>,
+/// <https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm>).
+///
+/// The track's open end begins at `running_position`. When `dense` packing is on, bounded skipped
+/// spaces left behind earlier placements are recorded in `skipped` in stacking-axis order.
+struct TrackState {
+    /// Start of the open end of the track (the track's running position)
+    running_position: f32,
+    /// Bounded skipped spaces, in stacking-axis order (populated only when `dense` packing is on)
+    skipped: Vec<Line<f32>>,
+}
+
+impl TrackState {
+    /// All openings of the track, the unbounded open end last
+    fn skipped_and_open_end(&self) -> impl Iterator<Item = Line<f32>> + '_ {
+        self.skipped.iter().copied().chain(core::iter::once(Line { start: self.running_position, end: f32::INFINITY }))
+    }
+
+    /// Record the skipped space between the track's running position and `position` (if any) when `dense` is on,
+    /// and advance the track's running position
+    fn place(&mut self, position: f32, new_running_position: f32, dense: bool) {
+        if dense && self.running_position < position {
+            self.skipped.push(Line { start: self.running_position, end: position });
+        }
+        self.running_position = new_running_position;
+    }
+
+    /// Carve the range `start..start + extent` out of the opening that contains it (bounded skipped space or open end)
+    fn occupy(&mut self, start: f32, extent: f32) {
+        let end = start + extent;
+        match self.skipped.iter().position(|opening| opening.start <= start && end <= opening.end) {
+            Some(index) => {
+                let opening = self.skipped[index];
+                if opening.start < start {
+                    self.skipped[index].end = start;
+                    if end < opening.end {
+                        self.skipped.insert(index + 1, Line { start: end, end: opening.end });
+                    }
+                } else if end < opening.end {
+                    self.skipped[index].start = end;
+                } else {
+                    self.skipped.remove(index);
+                }
+            }
+            None => {
+                debug_assert!(self.running_position <= start);
+                if self.running_position < start {
+                    self.skipped.push(Line { start: self.running_position, end: start });
+                }
+                self.running_position = end;
+            }
+        }
+    }
+}
+
+/// The lowest stacking-axis position of a skipped space, common to tracks `track..=track + remaining`
+/// and within `range`, that is at least `extent` tall. Paths through only the tracks' open ends do not count.
+fn lowest_opening_in_span(
+    tracks: &[TrackState],
+    track: usize,
+    remaining: usize,
+    range: Line<f32>,
+    extent: f32,
+) -> Option<f32> {
+    let mut lowest: Option<f32> = None;
+    for opening in tracks[track].skipped_and_open_end() {
+        let overlap = Line { start: f32_max(range.start, opening.start), end: f32_min(range.end, opening.end) };
+        if overlap.end - overlap.start < extent {
+            continue;
+        }
+        let candidate = if remaining == 0 {
+            if overlap.end == f32::INFINITY {
+                continue;
+            }
+            Some(overlap.start)
+        } else {
+            lowest_opening_in_span(tracks, track + 1, remaining - 1, overlap, extent)
+        };
+        if let Some(position) = candidate {
+            lowest = Some(lowest.map_or(position, |lowest| f32_min(lowest, position)));
+        }
+    }
+    lowest
+}
+
+/// Step 4 of <https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm>: the highest skipped space the item fits into whose tracks have the same total size as its
+/// normal placement, preferring the start-most of those within the tie threshold. Returns the start track and position.
+#[allow(clippy::too_many_arguments)]
+fn find_dense_placement(
+    tracks: &[TrackState],
+    grid_axis_tracks: &[GridTrack],
+    normal_start: usize,
+    span: usize,
+    is_definite: bool,
+    extent: f32,
+    normal_position: f32,
+    tie_threshold: f32,
+) -> Option<(usize, f32)> {
+    let normal_track_size = spanned_track_size(grid_axis_tracks, normal_start, span);
+    let candidate_starts = if is_definite { normal_start..=normal_start } else { 0..=tracks.len() - span };
+    let full_range = Line { start: 0.0, end: f32::INFINITY };
+    let opening_at = |start: usize| -> Option<f32> {
+        if !is_definite && (start..start + span).any(|track| grid_axis_tracks[2 * track + 1].is_collapsed) {
+            return None;
+        }
+        if spanned_track_size(grid_axis_tracks, start, span) != normal_track_size {
+            return None;
+        }
+        lowest_opening_in_span(tracks, start, span - 1, full_range, extent)
+    };
+    let highest = candidate_starts.clone().filter_map(opening_at).fold(f32::INFINITY, f32_min);
+    candidate_starts.filter_map(|start| opening_at(start).map(|position| (start, position))).find(
+        |&(start, position)| {
+            position <= highest + tie_threshold
+                && (position < normal_position || (position == normal_position && start < normal_start))
+        },
+    )
 }
 
 /// The largest grid-axis size contributions (margins included) of the auto-placed items sharing a span. One virtual
@@ -288,6 +436,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let grid_axis = style.grid_lanes_direction().grid_axis().as_abstract_naive();
     let stacking_axis = style.grid_lanes_direction().stacking_axis().as_abstract_naive();
     let fit_tolerance = style.fit_tolerance();
+    let dense = style.grid_auto_flow().is_dense();
     let stacking_gap_style = style.gap().get(stacking_axis);
     let (grid_axis_alignment, stacking_axis_alignment) = match grid_axis {
         AbstractAxis::Inline => (justify_content, align_content),
@@ -647,8 +796,8 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let tie_threshold = fit_tolerance.resolve_or_zero(Some(grid_axis_content_box), |val, basis| tree.calc(val, basis));
     let stacking_gap =
         stacking_gap_style.resolve_or_zero(inner_node_size.get(stacking_axis), |val, basis| tree.calc(val, basis));
-    let mut running_positions: Vec<f32> = Vec::with_capacity(track_count);
-    running_positions.resize(track_count, 0.0);
+    let mut track_states: Vec<TrackState> = Vec::with_capacity(track_count);
+    track_states.resize_with(track_count, || TrackState { running_position: 0.0, skipped: Vec::new() });
     let mut cursor: usize = 0;
     let mut stacking_range_end: f32 = 0.0;
     let mut lane_placements: Vec<LanePlacement> = Vec::with_capacity(items.len());
@@ -658,9 +807,10 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     document_order.sort_unstable_by_key(|&index| items[index].source_order);
     for &index in document_order.iter() {
         let item = &mut items[index];
+        let is_definite = index < definite_count;
         let indexes = item.placement_indexes(grid_axis);
         let span = ((indexes.end - indexes.start) / 2) as usize;
-        let start_track = if index < definite_count {
+        let mut start_track = if is_definite {
             (indexes.start / 2) as usize
         } else {
             // Candidate start lines are those within the tie threshold of the lowest running position
@@ -671,10 +821,10 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 |start: usize| (start..start + span).all(|track| !grid_axis_tracks[2 * track + 1].is_collapsed);
             let lowest = (0..=last_start)
                 .filter(|&start| is_uncollapsed(start))
-                .map(|start| max_running_position(&running_positions, start, span))
+                .map(|start| max_running_position(&track_states, start, span))
                 .fold(f32::INFINITY, f32_min);
             let mut candidates = (0..=last_start).filter(|&start| {
-                is_uncollapsed(start) && max_running_position(&running_positions, start, span) <= lowest + tie_threshold
+                is_uncollapsed(start) && max_running_position(&track_states, start, span) <= lowest + tie_threshold
             });
             let first_candidate = candidates.next().unwrap_or(0);
             let start = if first_candidate >= cursor {
@@ -682,43 +832,64 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             } else {
                 candidates.find(|&start| start >= cursor).unwrap_or(first_candidate)
             };
-            cursor = start + span;
-            let grid_axis_lines = Line {
-                start: grid_axis_counts.track_to_prev_oz_line(start as u16),
-                end: grid_axis_counts.track_to_prev_oz_line((start + span) as u16),
-            };
-            let grid_axis_indexes = Line { start: (2 * start) as u16, end: (2 * (start + span)) as u16 };
-            match grid_axis {
-                AbstractAxis::Inline => {
-                    item.column = grid_axis_lines;
-                    item.column_indexes = grid_axis_indexes;
-                }
-                AbstractAxis::Block => {
-                    item.row = grid_axis_lines;
-                    item.row_indexes = grid_axis_indexes;
-                }
-            }
+            set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, start, span);
             start
         };
-        let position = max_running_position(&running_positions, start_track, span);
+        let mut position = max_running_position(&track_states, start_track, span);
 
         // The item's containing block is its grid area in the grid axis and the container's content box in the stacking axis
-        let g_area_size: f32 =
-            grid_axis_tracks[2 * start_track + 1..2 * (start_track + span)].iter().map(|track| track.base_size).sum();
         let mut grid_area_size = inner_node_size;
-        grid_area_size.set(grid_axis, Some(g_area_size));
+        grid_area_size.set(grid_axis, Some(spanned_track_size(&grid_axis_tracks, start_track, span)));
         let margins = item.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
         let outer_size = f32_max(
             0.0,
             item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
                 + margins.get(stacking_axis),
         );
+        let extent = outer_size + stacking_gap;
 
-        let new_position = position + outer_size + stacking_gap;
-        running_positions[start_track..start_track + span].iter_mut().for_each(|pos| *pos = new_position);
+        // Dense packing backfills a skipped space of the same track size instead, leaving the cursor as it
+        // was while updating any open-end track's running position (step 4 of
+        // https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm)
+        let backfill = if dense {
+            find_dense_placement(
+                &track_states,
+                &grid_axis_tracks,
+                start_track,
+                span,
+                is_definite,
+                extent,
+                position,
+                tie_threshold,
+            )
+        } else {
+            None
+        };
+        match backfill {
+            Some((dense_start, dense_position)) => {
+                if dense_start != start_track {
+                    set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, dense_start, span);
+                }
+                track_states[dense_start..dense_start + span]
+                    .iter_mut()
+                    .for_each(|track| track.occupy(dense_position, extent));
+                start_track = dense_start;
+                position = dense_position;
+            }
+            None => {
+                if !is_definite {
+                    cursor = start_track + span;
+                }
+                let new_position = position + extent;
+                track_states[start_track..start_track + span]
+                    .iter_mut()
+                    .for_each(|track| track.place(position, new_position, dense));
+            }
+        }
         stacking_range_end = f32_max(stacking_range_end, position + outer_size);
         lane_placements[index] = LanePlacement { start_track, span, position, outer_size };
     }
+    drop(track_states);
 
     // 7. Resolve the container's stacking-axis size
     // When indefinite, this is the stacking range: https://drafts.csswg.org/css-grid-3/#intrinsic-sizes
