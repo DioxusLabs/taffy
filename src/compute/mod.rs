@@ -494,6 +494,8 @@ pub mod detailed_info {
     pub use super::grid::{
         DetailedGridInfo, DetailedGridItemsInfo, DetailedGridTracksInfo, GridLineNames, GridLineNamesIter,
     };
+    #[cfg(feature = "grid_lanes")]
+    pub use super::grid::{DetailedGridLanesInfo, DetailedGridLanesItemInfo};
 }
 
 #[cfg(test)]

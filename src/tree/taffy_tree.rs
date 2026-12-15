@@ -36,6 +36,8 @@ use crate::{LayoutGridContainer, compute::compute_grid_layout};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
+#[cfg(feature = "grid_lanes")]
+use crate::compute::grid::DetailedGridLanesInfo;
 use crate::tree::layout::DetailedLayoutInfo;
 
 /// The error Taffy generates on invalid operations
@@ -559,6 +561,13 @@ where
     #[inline(always)]
     fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
         self.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn set_detailed_grid_lanes_info(&mut self, node_id: NodeId, detailed_grid_lanes_info: DetailedGridLanesInfo) {
+        self.taffy.nodes[node_id.into()].detailed_layout_info =
+            DetailedLayoutInfo::GridLanes(Box::new(detailed_grid_lanes_info));
     }
 }
 

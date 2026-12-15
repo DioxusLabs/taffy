@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Grid Lanes (#1270, #1474, #1272, #1274, #1275)
+### Grid Lanes (#1270, #1474, #1272, #1274, #1275, #1276)
 
 Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) (`display: grid-lanes`) behind the new `grid_lanes` feature.
 
@@ -11,6 +11,8 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Auto-placed items contribute to intrinsically sized grid-axis tracks.
 - `dense` packing (`grid-auto-flow: dense`) backfills skipped spaces.
 - Stacking-axis content distribution and self-alignment.
+- Absolutely positioned children.
+- `DetailedLayoutInfo::GridLanes` (`DetailedGridLanesInfo`) for grid lanes containers.
 
 ### Fixed
 
