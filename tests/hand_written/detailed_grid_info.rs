@@ -398,4 +398,34 @@ mod detailed_grid_info {
             Rect { left: 0.0, right: 100.0, top: 0.0, bottom: 50.0 }
         );
     }
+
+    /// `Layout::order` reflects document order even when auto-placed items precede definitely placed items
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_layout_order_follows_document_order() {
+        let mut tree = new_test_tree();
+        let auto_item =
+            tree.new_leaf(Style { size: Size { width: auto(), height: length(20.0) }, ..Default::default() }).unwrap();
+        let definite_item = tree
+            .new_leaf(Style {
+                grid_column: line(2),
+                size: Size { width: auto(), height: length(20.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(100.0), height: auto() },
+                    grid_template_columns: vec![length(50.0), length(50.0)],
+                    ..Default::default()
+                },
+                &[auto_item, definite_item],
+            )
+            .unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(auto_item).unwrap().order, 0);
+        assert_eq!(tree.layout(definite_item).unwrap().order, 1);
+    }
 }
