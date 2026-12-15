@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Style API and `gentest` support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) behind the new `grid_lanes` feature (#1270): `Display::GridLanes`, `GridLanesDirection`, `Style::grid_lanes_direction` / `GridContainerStyle::grid_lanes_direction()`, `Style::fit_tolerance` / `GridContainerStyle::fit_tolerance()` (a `LengthPercentage`; `infinite` is `LengthPercentage::length(f32::INFINITY)`), and a placeholder `compute_grid_lanes_layout` stub. The new trait getters have default implementations.
+
 ### Fixed
 
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
