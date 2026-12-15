@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Taffy test generator</title>
+<link rel="stylesheet" href="test_base_style.css">
+<script src="test_helper.js"></script>
+<body>
+<div id="scrollbar-probe" style="position: static; overflow: scroll"></div>
+<span id="test-root" style="visibility: hidden">XXXX</span>
+<script>
+  const fixtureParser = new DOMParser();
+
+  function validateFixture(fixture) {
+    if (fixture.doctype?.name !== "html" || fixture.doctype.publicId || fixture.doctype.systemId) {
+      throw new Error("expected an HTML5 doctype");
+    }
+    const root = fixture.documentElement;
+    if (root.lang !== document.documentElement.lang || root.attributes.length !== 1) {
+      throw new Error('only lang="en" is supported on <html>');
+    }
+
+    let hasHelper = false;
+    const inlineScripts = [];
+    for (const script of fixture.querySelectorAll("script")) {
+      if (script.hasAttribute("src")) {
+        const src = script.getAttribute("src");
+        if (hasHelper || src !== "../../scripts/gentest/test_helper.js" ||
+            script.parentNode !== fixture.head || script.attributes.length !== 1) {
+          throw new Error(`unsupported <script src="${src}">; only the shared test_helper.js is supported`);
+        }
+        hasHelper = true;
+      } else {
+        if (!fixture.body.contains(script) || script.attributes.length !== 0) {
+          throw new Error("only plain inline scripts in <body> are supported");
+        }
+        inlineScripts.push(script);
+      }
+    }
+
+    let hasStylesheet = false;
+    for (const link of fixture.querySelectorAll("link")) {
+      const href = link.getAttribute("href");
+      if (hasStylesheet || href !== "../../scripts/gentest/test_base_style.css" ||
+          link.rel !== "stylesheet" || link.parentNode !== fixture.head ||
+          (link.hasAttribute("type") && link.type !== "text/css") ||
+          link.getAttributeNames().some(name => !["href", "rel", "type"].includes(name))) {
+        throw new Error(`unsupported <link href="${href}">; only the shared test_base_style.css is supported`);
+      }
+      hasStylesheet = true;
+    }
+    if (!hasHelper || !hasStylesheet) {
+      throw new Error("expected the shared test_helper.js and test_base_style.css");
+    }
+
+    const resource = fixture.querySelector("base, iframe, object, embed, meta[http-equiv], [src]:not(script), [srcset]");
+    if (resource) {
+      throw new Error(`unsupported <${resource.localName}>; fixtures run in a shared page`);
+    }
+    for (const element of fixture.querySelectorAll("*")) {
+      const handler = element.getAttributeNames().find(name => name.startsWith("on"));
+      if (handler) {
+        throw new Error(`unsupported ${handler} attribute on <${element.localName}>`);
+      }
+    }
+
+    return inlineScripts;
+  }
+
+  function collectFixture(html) {
+    const runnerBody = document.body;
+    const fixture = fixtureParser.parseFromString(html, "text/html");
+    const styles = Array.from(fixture.querySelectorAll("style"));
+    try {
+      const scripts = validateFixture(fixture);
+      document.head.append(...styles);
+      runnerBody.replaceWith(fixture.body);
+      for (const script of scripts) {
+        new Function(script.textContent)();
+      }
+      return { description: getTestData() };
+    } catch (error) {
+      return { error: String(error) };
+    } finally {
+      document.body.replaceWith(runnerBody);
+      for (const style of styles) style.remove();
+    }
+  }
+
+  function collectFixtureBatch(fixtures) {
+    return fixtures.map(collectFixture);
+  }
+</script>
+</body>
+</html>
