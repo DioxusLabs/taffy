@@ -1,0 +1,21 @@
+<test name="flex_column_content_width_percent_width_child__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div box-sizing="content-box" direction="ltr" position="absolute" flex-direction="column" width="320px">
+      <div box-sizing="content-box" direction="ltr" position="relative" flex-direction="column" align-self="flex-end" max-width="78%">
+        <text box-sizing="content-box" direction="ltr" position="relative" width="50%">
+          HHHH​HHHH​HHHH​HHHH​HHHH​HHHH​HHHH​HHHH
+        </text>
+      </div>
+      <div box-sizing="content-box" direction="ltr" position="relative" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="320" height="50">
+      <node x="70" y="0" width="250" height="30">
+        <node x="0" y="0" width="125" height="30"/>
+      </node>
+      <node x="0" y="30" width="320" height="20"/>
+    </node>
+  </expectations>
+</test>

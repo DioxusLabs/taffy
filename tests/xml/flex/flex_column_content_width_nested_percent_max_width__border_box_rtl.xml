@@ -1,0 +1,27 @@
+<test name="flex_column_content_width_nested_percent_max_width__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="rtl" position="absolute" flex-direction="column" width="320px">
+      <div direction="rtl" position="relative" flex-direction="column" align-self="flex-start">
+        <div direction="rtl" position="relative" flex-direction="column" align-self="flex-end" max-width="78%">
+          <text direction="rtl" position="relative">
+            HHHH​HHHH​HHHH​HHHH​HHHH​HHHH​HHHH​HHHH
+          </text>
+        </div>
+        <div direction="rtl" position="relative" height="10px"/>
+      </div>
+      <div direction="rtl" position="relative" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="320" height="50">
+      <node x="0" y="0" width="320" height="30">
+        <node x="0" y="0" width="250" height="20">
+          <node x="0" y="0" width="250" height="20"/>
+        </node>
+        <node x="0" y="20" width="320" height="10"/>
+      </node>
+      <node x="0" y="30" width="320" height="20"/>
+    </node>
+  </expectations>
+</test>

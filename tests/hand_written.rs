@@ -9,6 +9,7 @@ mod hand_written {
     mod compressible_replaced;
     mod detailed_grid_info;
     mod fit_content_calc;
+    mod flex_column_percent_cross_height;
     #[cfg(feature = "flexbox_balance")]
     mod flex_line_count;
     mod floats;

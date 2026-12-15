@@ -133,13 +133,13 @@ mod caching {
         assert_eq!(taffy.get_node_context_mut(leaf).unwrap().count, 3);
     }
 
-    /// A flex container that is only asked for its main size (e.g. because it is an item of a grid
-    /// whose tracks are being sized) must not measure the cross size of its items.
-    /// (Without that short-circuit the leaf is measured 13 times in the row case and 12 times in the column case)
+    /// A flex container that is only asked for one axis (e.g. because it is an item of a grid
+    /// whose tracks are being sized) must not measure its items along the unrequested axis.
+    /// (Without those short-circuits the leaf is measured 13 times in the row case and 12 times in the column case)
     #[test]
     #[cfg(all(feature = "grid", feature = "flexbox"))]
     fn measure_count_flex_in_grid() {
-        for (flex_direction, expected_count) in [(FlexDirection::Row, 9), (FlexDirection::Column, 10)] {
+        for (flex_direction, expected_count) in [(FlexDirection::Row, 9), (FlexDirection::Column, 5)] {
             let mut taffy = new_test_tree();
 
             let text = TestNodeContext::ahem_text(
