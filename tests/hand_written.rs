@@ -12,6 +12,8 @@ mod hand_written {
     #[cfg(feature = "flexbox_balance")]
     mod flex_line_count;
     mod floats;
+    #[cfg(feature = "grid")]
+    mod grid_aspect_ratio_clamping;
     mod grid_percentage_rerun;
     mod initial_containing_block;
     mod measure;

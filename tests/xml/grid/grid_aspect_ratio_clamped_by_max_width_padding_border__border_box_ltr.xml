@@ -1,0 +1,13 @@
+<test name="grid_aspect_ratio_clamped_by_max_width_padding_border__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="ltr" position="absolute" grid-template-columns="400px">
+      <div direction="ltr" position="relative" width="100%" max-width="64px" aspect-ratio="1" padding-top="10px" padding-left="20px" padding-bottom="10px" padding-right="20px" border-top="2px" border-left="2px" border-bottom="2px" border-right="2px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="400" height="64" resolved-rows="64px" resolved-columns="400px">
+      <node x="0" y="0" width="64" height="64"/>
+    </node>
+  </expectations>
+</test>

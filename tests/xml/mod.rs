@@ -25139,6 +25139,126 @@ mod grid {
 
     #[cfg(feature = "grid")]
     #[test]
+    fn grid_aspect_ratio_clamped_by_max_height__border_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_height__content_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_height__border_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_height__content_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width__border_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width__content_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width__border_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width__content_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_and_max_height__border_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_and_max_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_and_max_height__content_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_and_max_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_and_max_height__border_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_and_max_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_and_max_height__content_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_and_max_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_padding_border__border_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_padding_border__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_padding_border__content_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_padding_border__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_padding_border__border_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_padding_border__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_max_width_padding_border__content_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_max_width_padding_border__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_min_width__border_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_min_width__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_min_width__content_box_ltr() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_min_width__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_min_width__border_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_min_width__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
+    fn grid_aspect_ratio_clamped_by_min_width__content_box_rtl() {
+        crate::run_xml_test("grid", "grid_aspect_ratio_clamped_by_min_width__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid")]
+    #[test]
     fn grid_aspect_ratio_fill_child_height__border_box_ltr() {
         crate::run_xml_test("grid", "grid_aspect_ratio_fill_child_height__border_box_ltr");
     }

@@ -2,6 +2,7 @@
 use super::GridTrack;
 use crate::compute::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 use crate::compute::grid::OriginZeroLine;
+use crate::compute::grid::util::{AspectRatioConstraints, content_based_min_axes, resolve_definite_axes};
 use crate::geometry::AbstractAxis;
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::CalcHandle;
@@ -323,6 +324,49 @@ impl GridItem {
         }
     }
 
+    /// Whether this item's inline contribution can grow during Pass 2 once row sizes are known,
+    /// requiring `RunMode::ComputeSize` to also execute Pass 2 for parity with `PerformLayout`.
+    #[inline]
+    pub(in crate::compute::grid) fn needs_second_pass_for_compute_size(&self) -> bool {
+        self.crosses_intrinsic_column
+            && self.aspect_ratio.is_some()
+            && content_based_min_axes(self.is_replaced, self.size, self.min_size, self.overflow).width
+            && !self.max_size.height.is_auto()
+            && (self.size.height.is_stretch()
+                || (!self.size.height.is_sizing_keyword()
+                    && !self.margin.top.is_auto()
+                    && !self.margin.bottom.is_auto()
+                    && self.is_stretch_aligned(self.align_self)))
+    }
+
+    /// Resolve border-box aspect-ratio constraints against `grid_area_size` using precomputed
+    /// `padding_border_size` (and `max_size_basis` so replaced-element minimum contributions can
+    /// resolve indefinite `%` against 0).
+    #[inline]
+    fn aspect_ratio_constraints_with_pb(
+        &self,
+        tree: &impl LayoutPartialTree,
+        grid_area_size: Size<Option<f32>>,
+        max_size_basis: Size<Option<f32>>,
+        padding_border_size: Size<f32>,
+    ) -> AspectRatioConstraints {
+        let box_sizing_adjustment =
+            if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
+        AspectRatioConstraints {
+            min_size: self
+                .min_size
+                .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
+                .maybe_add(box_sizing_adjustment),
+            max_size: self
+                .max_size
+                .maybe_resolve(max_size_basis, |val, basis| tree.calc(val, basis))
+                .maybe_add(box_sizing_adjustment),
+            padding_border_size,
+            box_sizing_adjustment,
+            aspect_ratio: self.aspect_ratio,
+        }
+    }
+
     /// Compute the known_dimensions to be passed to the child sizing functions
     /// The key thing that is being done here is applying stretch alignment, which is necessary to
     /// allow percentage sizes further down the tree to resolve properly in some cases
@@ -332,107 +376,91 @@ impl GridItem {
         grid_area_size: Size<Option<f32>>,
     ) -> Size<Option<f32>> {
         let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-
-        let aspect_ratio = self.aspect_ratio;
-        // CSS resolves percentage padding and border against the inline size of the containing
-        // block. For a grid item under intrinsic measurement, that inline-size basis is the grid
-        // area's width when it is definite.
-        // Spec:
-        // https://www.w3.org/TR/css-grid-1/#item-margins
-        // https://www.w3.org/TR/CSS22/box.html#padding-properties
-        let padding = self.padding.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
-        let border = self.border.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
-        let padding_border_size = (padding + border).sum_axes();
-        let box_sizing_adjustment =
-            if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-        let inherent_size = self
+        let padding_border_size = self.padding_border_size(tree, grid_area_size);
+        let constraints =
+            self.aspect_ratio_constraints_with_pb(tree, grid_area_size, grid_area_size, padding_border_size);
+        let style_size = self
             .size
             .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment);
-        let min_size = self
-            .min_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment)
-            // The size of the item is floored by its padding and border
-            .or(padding_border_size.map(Some))
-            .maybe_max(padding_border_size);
-        let max_size = self
-            .max_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
-            .maybe_add(box_sizing_adjustment);
+            .maybe_add(constraints.box_sizing_adjustment);
+        let stretch_size = grid_area_size.maybe_sub(margins).maybe_max(Size::ZERO);
 
-        let grid_area_minus_item_margins_size = grid_area_size.maybe_sub(margins).maybe_max(Size::ZERO);
+        let width_is_keyword = self.size.width.is_sizing_keyword();
+        let height_is_keyword = self.size.height.is_sizing_keyword();
+        let content_min = content_based_min_axes(self.is_replaced, self.size, self.min_size, self.overflow);
+        let non_auto_margins = Size {
+            width: !self.margin.left.is_auto() && !self.margin.right.is_auto(),
+            height: !self.margin.top.is_auto() && !self.margin.bottom.is_auto(),
+        };
+        let resolve_kw = |dim: Dimension, stretch: Option<f32>, basis: Option<f32>| {
+            dim.is_sizing_keyword().then(|| resolve_sizing_keyword(dim, stretch, basis, |v, b| tree.calc(v, b)))
+        };
+        let keywords = Size {
+            width: resolve_kw(self.size.width, stretch_size.width, grid_area_size.width),
+            height: resolve_kw(self.size.height, stretch_size.height, grid_area_size.height),
+        };
+        let definite = resolve_definite_axes(
+            style_size,
+            self.size,
+            Size { width: &keywords.width, height: &keywords.height },
+            stretch_size,
+            non_auto_margins,
+            Size { width: self.justify_self, height: self.align_self },
+            true,
+        );
+        let height_is_intrinsic_keyword = height_is_keyword && !self.size.height.is_stretch();
+        let allow_transfer_to = Size { width: true, height: true };
+        let mut size = constraints.resolve_inherent_size(definite, allow_transfer_to);
 
-        // If node is absolutely positioned and width is not set explicitly, then deduce it
-        // from left, right and container_content_box if both are set.
-        let width = inherent_size.width.or_else(|| {
-            // A width that is a sizing keyword is not auto, so it does not stretch. The stretch
-            // keyword resolves to an exact width; the others resolve during content measurement.
-            if self.size.width.is_sizing_keyword() {
-                return match resolve_sizing_keyword(
-                    self.size.width,
-                    grid_area_minus_item_margins_size.width,
-                    grid_area_size.width,
-                    |val, basis| tree.calc(val, basis),
-                ) {
-                    Some(SizingKeywordResolution::Exact(width)) => Some(width),
-                    _ => None,
-                };
-            }
+        // Apply `normal` stretch alignment on any remaining auto axes (replaced elements are not
+        // stretched by `normal`).
+        let mut width_from_direct_or_stretch = definite.width.is_some();
+        if size.width.is_none()
+            && !width_is_keyword
+            && non_auto_margins.width
+            && self.is_stretch_aligned(self.justify_self)
+        {
+            width_from_direct_or_stretch = stretch_size.width.is_some();
+            size = constraints.clamp_axis_and_transfer(
+                size,
+                AbstractAxis::Inline,
+                stretch_size.width,
+                false,
+                false,
+                allow_transfer_to.height,
+            );
+        }
+        let mut height_from_direct_or_stretch = definite.height.is_some();
+        if size.height.is_none()
+            && !height_is_keyword
+            && non_auto_margins.height
+            && self.is_stretch_aligned(self.align_self)
+        {
+            height_from_direct_or_stretch = stretch_size.height.is_some();
+            size = constraints.clamp_axis_and_transfer(
+                size,
+                AbstractAxis::Block,
+                stretch_size.height,
+                false,
+                false,
+                allow_transfer_to.width,
+            );
+        }
 
-            // Apply width based on stretch alignment if:
-            //  - Alignment style is "stretch" or "normal". Note that "normal" is treated as "stretch"
-            //    here regardless of whether the item has a preferred size or aspect ratio in this axis,
-            //    which differs from the rule used when the item is finally aligned (see `align_and_position_item`).
-            //    Replaced elements are not stretched by "normal".
-            //  - The node is not absolutely positioned
-            //  - The node does not have auto margins in this axis.
-            if !self.margin.left.is_auto() && !self.margin.right.is_auto() && self.is_stretch_aligned(self.justify_self)
-            {
-                return grid_area_minus_item_margins_size.width;
-            }
+        // Mirror CSS Sizing 4 §4.3 content-based automatic minimums so track sizing, Grid Lanes,
+        // and final alignment agree whenever a size was derived via `aspect-ratio`.
+        if !width_from_direct_or_stretch && self.aspect_ratio.is_some() && content_min.width {
+            size = constraints.apply_content_based_min(tree, self.node, size, AbstractAxis::Inline, grid_area_size);
+        }
+        if !height_from_direct_or_stretch
+            && height_is_intrinsic_keyword
+            && self.aspect_ratio.is_some()
+            && content_min.height
+        {
+            size = constraints.apply_content_based_min(tree, self.node, size, AbstractAxis::Block, grid_area_size);
+        }
 
-            None
-        });
-        // Reapply aspect ratio after stretch and absolute position width adjustments
-        let Size { width, height } =
-            Size { width, height: inherent_size.height }.maybe_apply_aspect_ratio(aspect_ratio);
-
-        let height = height.or_else(|| {
-            // A height that is a sizing keyword is not auto, so it does not stretch. The stretch
-            // keyword resolves to an exact height; the others resolve during content measurement.
-            if self.size.height.is_sizing_keyword() {
-                return match resolve_sizing_keyword(
-                    self.size.height,
-                    grid_area_minus_item_margins_size.height,
-                    grid_area_size.height,
-                    |val, basis| tree.calc(val, basis),
-                ) {
-                    Some(SizingKeywordResolution::Exact(height)) => Some(height),
-                    _ => None,
-                };
-            }
-
-            // Apply height based on stretch alignment if:
-            //  - Alignment style is "stretch" or "normal" (see the note on width above)
-            //  - The node is not absolutely positioned
-            //  - The node does not have auto margins in this axis.
-            if !self.margin.top.is_auto() && !self.margin.bottom.is_auto() && self.is_stretch_aligned(self.align_self) {
-                return grid_area_minus_item_margins_size.height;
-            }
-
-            None
-        });
-        // Reapply aspect ratio after stretch and absolute position height adjustments
-        let Size { width, height } = Size { width, height }.maybe_apply_aspect_ratio(aspect_ratio);
-
-        // Clamp size by min and max width/height
-        let Size { width, height } = Size { width, height }.maybe_clamp(min_size, max_size);
-
-        Size { width, height }
+        size
     }
 
     /// Returns the grid area's size in the specified axis when every spanned track has a definite fixed size.
@@ -713,30 +741,26 @@ impl GridItem {
         grid_area_size: Size<Option<f32>>,
         padding_border_size: Size<f32>,
     ) -> Option<f32> {
-        let box_sizing_adjustment =
-            if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-        self.size
+        // A definite preferred size is clamped by the minimum and maximum sizes before transferring
+        // through `aspect-ratio`. For a replaced element (but not a form control), an indefinite
+        // percentage maximum size is resolved against zero. The spec also applies this to form
+        // controls (https://drafts.csswg.org/css-sizing-3/#min-content-zero) but no browser does
+        // (https://github.com/w3c/csswg-drafts/issues/6348).
+        let max_size_basis = if self.is_replaced { grid_area_size.map(|s| s.or(Some(0.0))) } else { grid_area_size };
+        let constraints =
+            self.aspect_ratio_constraints_with_pb(tree, grid_area_size, max_size_basis, padding_border_size);
+        let box_sizing_adjustment = constraints.box_sizing_adjustment;
+        let preferred_size = self
+            .size
             .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(self.aspect_ratio)
-            .maybe_add(box_sizing_adjustment)
+            .maybe_add(box_sizing_adjustment);
+
+        constraints
+            .resolve_inherent_size(
+                preferred_size,
+                Size { width: !self.size.width.is_sizing_keyword(), height: !self.size.height.is_sizing_keyword() },
+            )
             .get(axis)
-            .map(|size| {
-                // A definite preferred size is clamped by the minimum and maximum sizes. For a replaced element (but
-                // not a form control), an indefinite percentage maximum size is resolved against zero. The spec also
-                // applies this to form controls (https://drafts.csswg.org/css-sizing-3/#min-content-zero) but no
-                // browser does (https://github.com/w3c/csswg-drafts/issues/6348).
-                let min_size = self.min_size.get(axis);
-                let max_size = self.max_size.get(axis);
-                if min_size.is_auto() && max_size.is_auto() {
-                    return size;
-                }
-                let basis = grid_area_size.get(axis);
-                let max_size_basis = if self.is_replaced { basis.or(Some(0.0)) } else { basis };
-                let adjustment = box_sizing_adjustment.get(axis);
-                let min_size = min_size.maybe_resolve(basis, |val, basis| tree.calc(val, basis));
-                let max_size = max_size.maybe_resolve(max_size_basis, |val, basis| tree.calc(val, basis));
-                size.maybe_clamp(min_size.maybe_add(adjustment), max_size.maybe_add(adjustment))
-            })
             .or_else(|| {
                 // A preferred size that is a sizing keyword other than `stretch` does not behave as auto,
                 // so the minimum contribution is the min-content contribution.
@@ -745,11 +769,20 @@ impl GridItem {
                     .then(|| self.min_content_contribution_cached(axis, tree, grid_area_size, grid_area_size))
             })
             .or_else(|| {
-                self.min_size
+                let min_size = self
+                    .min_size
                     .maybe_resolve(grid_area_size.map(|size| size.unwrap_or(0.0)), |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(self.aspect_ratio)
-                    .maybe_add(box_sizing_adjustment)
-                    .get(axis)
+                    .maybe_add(box_sizing_adjustment);
+                if let Some(min) = min_size.get(axis) {
+                    return Some(min);
+                }
+                let ratio = self.aspect_ratio?;
+                let other = axis.other();
+                let other_min = min_size.get(other)?.max(padding_border_size.get(other));
+                let transferred = constraints.transfer_from_other(other_min, axis, ratio);
+                // A transferred minimum size is capped by the direct maximum size in this axis
+                // (CSS Sizing 4 §5.1).
+                Some(transferred.maybe_min(constraints.max_size.get(axis)).max(padding_border_size.get(axis)))
             })
             .or_else(|| self.overflow.get(axis).maybe_into_automatic_min_size())
     }
