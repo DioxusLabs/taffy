@@ -4,21 +4,22 @@
 //! "stacking axis") by placing each one into the shortest run of tracks it can span.
 //! Shares the explicit-grid, track-sizing and item-positioning machinery of [`super::compute_grid_layout`].
 //!
-//! Current limitations:
-//! - No stacking-axis baselines
-//! - No detailed layout info
+//! Current limitation: no stacking-axis baselines.
 use super::alignment::{align_and_position_item, align_tracks};
 use super::explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis, initialize_grid_tracks};
 use super::placement::ItemPlacement;
 use super::track_sizing::{
     determine_if_item_crosses_flexible_or_intrinsic_tracks, resolve_item_track_indexes, track_sizing_algorithm,
 };
-use super::types::{GridItem, GridTrack, NamedLineResolver, OriginZeroLine, TrackCounts};
-use super::{GridContainerConstants, MAX_GRID_TRACKS, compute_container_constants, resolve_static_position_grid_area};
+use super::types::{GridAreasMap, GridItem, GridTrack, NamedLineResolver, OriginZeroLine, TrackCounts};
+use super::{
+    DetailedGridTracksInfo, GridContainerConstants, GridLineNames, MAX_GRID_TRACKS, compute_container_constants,
+};
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
-use crate::geometry::{AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
+use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
 use crate::style::{AlignSelf, OriginZeroGridPlacement};
+use crate::sys::{DefaultCheapStr, String};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
     OofCandidates, OofPositioningArea, RunMode, SizingMode,
@@ -26,10 +27,138 @@ use crate::tree::{
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{
-    AlignContentKeyword, AlignmentSafety, BoxGenerationMode, BoxSizing, CoreStyle, GridContainerStyle, GridItemStyle,
-    LayoutGridContainer, LengthPercentage, MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, RequestedAxis,
-    style_helpers::*,
+    AlignContentKeyword, AlignmentSafety, BoxGenerationMode, BoxSizing, CheapCloneStr, CoreStyle, Direction,
+    GridAreaAxis, GridContainerStyle, GridItemStyle, GridPlacement, LayoutGridContainer, LengthPercentage,
+    MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, RequestedAxis, style_helpers::*,
 };
+
+/// Detailed layout information from computing a Grid Lanes container.
+///
+/// Unlike [`super::DetailedGridInfo`], a Grid Lanes container has tracks in only one axis
+/// ([`Self::grid_axis`]); the perpendicular stacking axis has no tracks or grid lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailedGridLanesInfo<S: CheapCloneStr = DefaultCheapStr> {
+    /// The axis that has grid tracks (`Horizontal` for column lanes, `Vertical` for row lanes)
+    pub grid_axis: AbsoluteAxis,
+    /// Computed track positions, counts, and line names along [`Self::grid_axis`]
+    pub tracks: DetailedGridTracksInfo<S>,
+    /// Grid-axis lane placement of each in-flow item, in document order
+    pub items: Vec<DetailedGridLanesItemInfo>,
+    /// Grid area edge lookup used to resolve the grid-axis placements of absolutely positioned children
+    areas: GridAreasMap<S>,
+}
+
+/// Grid-axis lane placement of a single in-flow Grid Lanes item.
+///
+/// Values are 1-indexed grid line numbers along [`DetailedGridLanesInfo::grid_axis`],
+/// matching the convention of [`super::DetailedGridItemsInfo`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetailedGridLanesItemInfo {
+    /// Start line in the grid axis (1-indexed)
+    pub start: u16,
+    /// End line in the grid axis (1-indexed)
+    pub end: u16,
+}
+
+impl DetailedGridLanesItemInfo {
+    /// Construct from a placed [`GridItem`] and the container's grid axis
+    #[inline(always)]
+    fn from_grid_item(grid_item: &GridItem, grid_axis: AbstractAxis) -> Self {
+        let indexes = grid_item.placement_indexes(grid_axis);
+        Self { start: indexes.start / 2 + 1, end: indexes.end / 2 + 1 }
+    }
+}
+
+impl<S: CheapCloneStr> DetailedGridLanesInfo<S> {
+    /// The row tracks if this is a row-lanes container (`grid_axis == Vertical`), or `None`
+    /// for a column-lanes container (whose vertical axis is the trackless stacking axis).
+    pub fn rows(&self) -> Option<&DetailedGridTracksInfo<S>> {
+        (self.grid_axis == AbsoluteAxis::Vertical).then_some(&self.tracks)
+    }
+
+    /// The column tracks if this is a column-lanes container (`grid_axis == Horizontal`), or `None`
+    /// for a row-lanes container (whose horizontal axis is the trackless stacking axis).
+    pub fn columns(&self) -> Option<&DetailedGridTracksInfo<S>> {
+        (self.grid_axis == AbsoluteAxis::Horizontal).then_some(&self.tracks)
+    }
+
+    /// Write the resolved `grid-template-rows` value (the used row track list for row lanes,
+    /// or `"none"` for column lanes whose vertical axis is trackless).
+    /// Track sizes are divided by `zoom` (the container's effective CSS `zoom`, or `1.0`) to give unzoomed px.
+    pub fn write_grid_template_rows(&self, out: &mut impl core::fmt::Write, zoom: f32) -> core::fmt::Result {
+        match self.rows() {
+            Some(rows) => rows.write_track_list(out, zoom),
+            None => out.write_str("none"),
+        }
+    }
+
+    /// Write the resolved `grid-template-columns` value (the used column track list for column lanes,
+    /// or `"none"` for row lanes whose horizontal axis is trackless).
+    /// Track sizes are divided by `zoom` (the container's effective CSS `zoom`, or `1.0`) to give unzoomed px.
+    pub fn write_grid_template_columns(&self, out: &mut impl core::fmt::Write, zoom: f32) -> core::fmt::Result {
+        match self.columns() {
+            Some(columns) => columns.write_track_list(out, zoom),
+            None => out.write_str("none"),
+        }
+    }
+
+    /// Serialize the resolved `grid-template-rows` value.
+    /// Track sizes are divided by `zoom` (the container's effective CSS `zoom`, or `1.0`) to give unzoomed px.
+    pub fn grid_template_rows(&self, zoom: f32) -> String {
+        match self.rows() {
+            Some(rows) => rows.to_track_list_string(zoom),
+            None => String::from("none"),
+        }
+    }
+
+    /// Serialize the resolved `grid-template-columns` value.
+    /// Track sizes are divided by `zoom` (the container's effective CSS `zoom`, or `1.0`) to give unzoomed px.
+    pub fn grid_template_columns(&self, zoom: f32) -> String {
+        match self.columns() {
+            Some(columns) => columns.to_track_list_string(zoom),
+            None => String::from("none"),
+        }
+    }
+
+    /// Resolve the physical grid area for an absolutely positioned box from its grid placement
+    /// (<https://drafts.csswg.org/css-grid-3/#abspos>).
+    ///
+    /// Placements in [`Self::grid_axis`] resolve against [`Self::tracks`]; placements in the
+    /// trackless stacking axis always resolve to the container's full padding box.
+    /// The padding box and returned area use coordinates relative to the container's border box.
+    pub fn resolve_absolute_grid_area(
+        &self,
+        grid_row: Line<GridPlacement<S>>,
+        grid_column: Line<GridPlacement<S>>,
+        direction: Direction,
+        padding_box: Rect<f32>,
+    ) -> Rect<f32> {
+        match self.grid_axis {
+            AbsoluteAxis::Horizontal => {
+                let columns = self.tracks.resolve_absolute_grid_axis(
+                    grid_column,
+                    &self.areas,
+                    GridAreaAxis::Column,
+                    padding_box.left,
+                    padding_box.right,
+                    direction.is_rtl(),
+                );
+                Rect { left: columns.start, right: columns.end, top: padding_box.top, bottom: padding_box.bottom }
+            }
+            AbsoluteAxis::Vertical => {
+                let rows = self.tracks.resolve_absolute_grid_axis(
+                    grid_row,
+                    &self.areas,
+                    GridAreaAxis::Row,
+                    padding_box.top,
+                    padding_box.bottom,
+                    false,
+                );
+                Rect { left: padding_box.left, right: padding_box.right, top: rows.start, bottom: rows.end }
+            }
+        }
+    }
+}
 
 /// Where an item ended up in the grid axis and the stacking axis
 #[derive(Clone, Copy)]
@@ -1139,11 +1268,53 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     }
     drop(lane_placements);
 
-    // 9. Hidden and absolutely positioned children
-    let (rows, columns) = match grid_axis {
-        AbstractAxis::Inline => (&stacking_axis_tracks, &grid_axis_tracks),
-        AbstractAxis::Block => (&grid_axis_tracks, &stacking_axis_tracks),
+    // 9. Build detailed grid lanes info and collect hidden and absolutely positioned children
+    let (tracks, areas) = match grid_axis {
+        AbstractAxis::Inline => {
+            let mut detailed_column_line_names = name_resolver.detailed_line_names(AbsoluteAxis::Horizontal);
+            let mut unused_row_line_names = GridLineNames::default();
+            let areas = name_resolver
+                .populate_detailed_line_resolvers(&mut unused_row_line_names, &mut detailed_column_line_names);
+            (
+                DetailedGridTracksInfo::from_grid_tracks_and_track_count(
+                    grid_axis_counts,
+                    grid_axis_tracks,
+                    detailed_column_line_names,
+                ),
+                areas,
+            )
+        }
+        AbstractAxis::Block => {
+            let mut detailed_row_line_names = name_resolver.detailed_line_names(AbsoluteAxis::Vertical);
+            let mut unused_column_line_names = GridLineNames::default();
+            let areas = name_resolver
+                .populate_detailed_line_resolvers(&mut detailed_row_line_names, &mut unused_column_line_names);
+            (
+                DetailedGridTracksInfo::from_grid_tracks_and_track_count(
+                    grid_axis_counts,
+                    grid_axis_tracks,
+                    detailed_row_line_names,
+                ),
+                areas,
+            )
+        }
     };
+    let detailed_grid_lanes_info = DetailedGridLanesInfo {
+        grid_axis: grid_axis.as_abs_naive(),
+        tracks,
+        items: document_order
+            .iter()
+            .map(|&index| DetailedGridLanesItemInfo::from_grid_item(&items[index], grid_axis))
+            .collect(),
+        areas,
+    };
+    let padding_box = Rect {
+        left: padding_box_inset.left,
+        right: container_border_box.width - padding_box_inset.right,
+        top: padding_box_inset.top,
+        bottom: container_border_box.height - padding_box_inset.bottom,
+    };
+
     let mut order = items.len() as u32;
     let mut in_flow_sources = document_order.iter().copied().peekable();
     (0..child_count).for_each(|index| {
@@ -1182,17 +1353,11 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 child_style.align_self().unwrap_or(align_items).resolve_self_relative(item_direction, direction, false);
 
             let area = if containing_block_claims.for_position(position) {
-                resolve_static_position_grid_area(
-                    &child_style,
-                    &name_resolver,
-                    row_counts,
-                    col_counts,
-                    rows,
-                    columns,
+                detailed_grid_lanes_info.resolve_absolute_grid_area(
+                    child_style.grid_row(),
+                    child_style.grid_column(),
                     direction,
-                    border,
-                    scrollbar_gutter,
-                    container_border_box,
+                    padding_box,
                 )
             } else {
                 Rect {
@@ -1228,6 +1393,10 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             order += 1;
         }
     });
+
+    // Store the detailed grid lanes info before the out-of-flow positioning pass so that the pass can
+    // resolve the grid areas of out-of-flow boxes whose containing block is this container
+    tree.set_detailed_grid_lanes_info(node, detailed_grid_lanes_info);
 
     let absolute_position_area = container_border_box - padding_box_inset.sum_axes();
     let absolute_position_offset = Point { x: padding_box_inset.left, y: padding_box_inset.top };

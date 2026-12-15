@@ -506,26 +506,36 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
     // grid area determined by its grid-placement properties (which falls back to the passed
     // area for `auto` placement)
     #[cfg(feature = "grid")]
-    let (area_size, area_offset) = match grid_owner.map(|owner| tree.get_detailed_layout_info(owner)) {
-        Some(DetailedLayoutInfo::Grid(grid_info)) => {
-            let area_rect = Rect {
-                left: area_offset.x,
-                right: area_offset.x + area_size.width,
-                top: area_offset.y,
-                bottom: area_offset.y + area_size.height,
-            };
-            let grid_area = grid_info.resolve_absolute_grid_area(
+    let (area_size, area_offset) = {
+        let area_rect = Rect {
+            left: area_offset.x,
+            right: area_offset.x + area_size.width,
+            top: area_offset.y,
+            bottom: area_offset.y + area_size.height,
+        };
+        let grid_area = match grid_owner.map(|owner| tree.get_detailed_layout_info(owner)) {
+            Some(DetailedLayoutInfo::Grid(grid_info)) => Some(grid_info.resolve_absolute_grid_area(
                 child_style.grid_row(),
                 child_style.grid_column(),
                 direction,
                 area_rect,
-            );
-            (
+            )),
+            #[cfg(feature = "grid_lanes")]
+            Some(DetailedLayoutInfo::GridLanes(lanes_info)) => Some(lanes_info.resolve_absolute_grid_area(
+                child_style.grid_row(),
+                child_style.grid_column(),
+                direction,
+                area_rect,
+            )),
+            _ => None,
+        };
+        match grid_area {
+            Some(grid_area) => (
                 Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
                 Point { x: grid_area.left, y: grid_area.top },
-            )
+            ),
+            None => (area_size, area_offset),
         }
-        _ => (area_size, area_offset),
     };
     let area_width = area_size.width;
     let area_height = area_size.height;
