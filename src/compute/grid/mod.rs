@@ -361,7 +361,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             child_style,
             align_items,
             justify_items,
-            index as u16,
+            index as u32,
         ));
     }
 
