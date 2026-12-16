@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: items of a row are baseline-aligned in the grid axis when stacking in the inline axis
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid-lanes; grid-lanes-direction: row; grid-template-rows: auto 50px; align-items: baseline;">
+  <div style="display: grid; width: 30px; padding-top: 20px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; width: 20px; padding-top: 5px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; width: 20px; padding-bottom: 25px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; width: 20px; padding-top: 15px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; width: 20px; align-self: start;">
+    <div style="height: 10px;"></div>
+  </div>
+</div>
+
+</body>
+</html>

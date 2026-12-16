@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: definitely placed items share a baseline with the other items of their row only
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid-lanes; grid-lanes-direction: row; grid-template-rows: auto auto; align-items: baseline;">
+  <div style="display: grid; grid-row: 2; width: 30px; padding-top: 40px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; grid-row: 1; width: 20px; padding-top: 10px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; grid-row: 2; width: 20px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; grid-row: 1; width: 20px;">
+    <div style="height: 10px;"></div>
+  </div>
+</div>
+
+</body>
+</html>
