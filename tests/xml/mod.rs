@@ -21748,6 +21748,46 @@ mod float {
     }
 
     #[test]
+    fn float_bfc_negative_margin_opposite_float_moves_below__border_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_moves_below__border_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_moves_below__content_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_moves_below__content_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_moves_below__border_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_moves_below__border_box_rtl");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_moves_below__content_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_moves_below__content_box_rtl");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_stays_beside__border_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_stays_beside__border_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_stays_beside__content_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_stays_beside__content_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_stays_beside__border_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_stays_beside__border_box_rtl");
+    }
+
+    #[test]
+    fn float_bfc_negative_margin_opposite_float_stays_beside__content_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_negative_margin_opposite_float_stays_beside__content_box_rtl");
+    }
+
+    #[test]
     fn float_bfc_negative_top_margin_beside_float__border_box_ltr() {
         crate::run_xml_test("float", "float_bfc_negative_top_margin_beside_float__border_box_ltr");
     }
