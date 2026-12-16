@@ -13,26 +13,36 @@ use crate::geometry::Size;
 use crate::style::{AvailableSpace, Display, Style};
 use crate::sys::DefaultCheapStr;
 use crate::tree::{
-    Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
-    RoundTree, RunMode, TraversePartialTree, TraverseTree,
+    Cache, ClearState, IntrinsicSizes, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutContainingBlock,
+    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree, RoundTree, RunMode, TraversePartialTree,
+    TraverseTree,
 };
 use crate::util::debug::{debug_log, debug_log_node};
 use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_with_capacity};
 
 use crate::CacheTree;
 use crate::compute::{
-    compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    compute_cached_intrinsic_widths, compute_cached_layout_with, compute_hidden_layout, compute_leaf_intrinsic_widths,
+    compute_leaf_layout, compute_oof_layout, compute_root_layout, round_layout,
 };
 
 #[cfg(feature = "grid_lanes")]
-use crate::compute::compute_grid_lanes_layout;
+use crate::compute::{compute_grid_lanes_intrinsic_widths, grid::lanes::compute_grid_lanes};
 #[cfg(feature = "block_layout")]
-use crate::{LayoutBlockContainer, compute::compute_block_layout};
+use crate::{
+    LayoutBlockContainer,
+    compute::{block::compute_block, compute_block_intrinsic_widths},
+};
 #[cfg(feature = "flexbox")]
-use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
+use crate::{
+    LayoutFlexboxContainer,
+    compute::{compute_flexbox_intrinsic_widths, flexbox::compute_flexbox},
+};
 #[cfg(feature = "grid")]
-use crate::{LayoutGridContainer, compute::compute_grid_layout};
+use crate::{
+    LayoutGridContainer,
+    compute::{compute_grid_intrinsic_widths, grid::compute_grid},
+};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -219,6 +229,14 @@ impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
+    fn cache_get_intrinsic_widths(&self, node_id: NodeId) -> Option<IntrinsicSizes> {
+        self.nodes[node_id.into()].cache.get_intrinsic_widths()
+    }
+
+    fn cache_store_intrinsic_widths(&mut self, node_id: NodeId, sizes: IntrinsicSizes) {
+        self.nodes[node_id.into()].cache.store_intrinsic_widths(sizes);
+    }
+
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.nodes[node_id.into()].cache.get(input)
     }
@@ -292,7 +310,7 @@ where
     #[inline(always)]
     /// Unified implementation that both `LayoutPartialTree::compute_child_layout`
     /// and `LayoutBlockContainer::compute_block_child_layout` delegate to.
-    fn compute_child_layout(
+    fn compute_child_layout<const FLEX_ITEM: bool>(
         &mut self,
         node_id: NodeId,
         inputs: LayoutInput,
@@ -314,46 +332,69 @@ where
         //   - Else call the passed closure (below) to compute the result
         //
         // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
-            let display_mode = tree.taffy.nodes[node_id.into()].style.display;
-            let has_children = tree.child_count(node_id) > 0;
+        compute_cached_layout_with(
+            self,
+            node_id,
+            inputs,
+            |tree, id, inputs| tree.taffy.nodes[id.into()].cache.get_layout(inputs, FLEX_ITEM),
+            |tree, id, inputs, output| tree.taffy.nodes[id.into()].cache.store_layout(inputs, output, FLEX_ITEM),
+            |tree, node_id, inputs| {
+                let display_mode = tree.taffy.nodes[node_id.into()].style.display;
+                let has_children = tree.child_count(node_id) > 0;
 
-            debug_log!(display_mode);
-            debug_log_node!(inputs);
+                debug_log!(display_mode);
+                debug_log_node!(inputs);
 
-            // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
-            let mut output = match (display_mode, has_children) {
-                (Display::None, _) => compute_hidden_layout(tree, node_id),
-                #[cfg(feature = "block_layout")]
-                (Display::Block, true) => compute_block_layout(tree, node_id, inputs, block_ctx),
-                #[cfg(feature = "block_layout")]
-                (Display::FlowRoot, true) => compute_block_layout(tree, node_id, inputs, None),
-                #[cfg(feature = "flexbox")]
-                (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
-                #[cfg(feature = "grid")]
-                (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
-                #[cfg(feature = "grid_lanes")]
-                (Display::GridLanes, true) => compute_grid_lanes_layout(tree, node_id, inputs),
-                (_, false) => {
-                    let node_key = node_id.into();
-                    let style = &tree.taffy.nodes[node_key].style;
-                    let has_context = tree.taffy.nodes[node_key].has_context;
-                    let node_context = has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
-                    (tree.measure_function)(inputs, node_id, node_context, style)
+                // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
+                let mut output = match (display_mode, has_children) {
+                    (Display::None, _) => compute_hidden_layout(tree, node_id),
+                    #[cfg(feature = "block_layout")]
+                    (Display::Block, true) => compute_block::<FLEX_ITEM>(tree, node_id, inputs, block_ctx),
+                    #[cfg(feature = "block_layout")]
+                    (Display::FlowRoot, true) => compute_block::<FLEX_ITEM>(tree, node_id, inputs, None),
+                    #[cfg(feature = "flexbox")]
+                    (Display::Flex, true) => compute_flexbox::<FLEX_ITEM>(tree, node_id, inputs),
+                    #[cfg(feature = "grid")]
+                    (Display::Grid, true) => compute_grid::<_, false, FLEX_ITEM>(tree, node_id, inputs),
+                    #[cfg(feature = "grid_lanes")]
+                    (Display::GridLanes, true) => compute_grid_lanes::<_, false, FLEX_ITEM>(tree, node_id, inputs),
+                    (_, false) => {
+                        let node_key = node_id.into();
+                        let style = &tree.taffy.nodes[node_key].style;
+                        let has_context = tree.taffy.nodes[node_key].has_context;
+                        let node_context =
+                            has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
+                        let default = Style::<DefaultCheapStr>::DEFAULT;
+                        if FLEX_ITEM
+                            && (style.size != default.size
+                                || style.min_size != default.min_size
+                                || style.max_size != default.max_size
+                                || style.aspect_ratio.is_some())
+                        {
+                            let mut style = style.clone();
+                            style.size = default.size;
+                            style.min_size = default.min_size;
+                            style.max_size = default.max_size;
+                            style.aspect_ratio = None;
+                            (tree.measure_function)(inputs, node_id, node_context, &style)
+                        } else {
+                            (tree.measure_function)(inputs, node_id, node_context, style)
+                        }
+                    }
+                };
+
+                // Lay out any out-of-flow candidates for which this node is the containing block.
+                // The rest bubble up via `output.oof_candidates`. This runs inside the cache-miss
+                // closure so that cached outputs already contain the processed candidate list.
+                // Only full layout passes run it: measure passes must not write hoisted box layouts
+                // (which would not be rewritten if the final layout pass is a cache hit).
+                if inputs.run_mode == RunMode::PerformLayout {
+                    compute_oof_layout(tree, node_id, &mut output);
                 }
-            };
 
-            // Lay out any out-of-flow candidates for which this node is the containing block.
-            // The rest bubble up via `output.oof_candidates`. This runs inside the cache-miss
-            // closure so that cached outputs already contain the processed candidate list.
-            // Only full layout passes run it: measure passes must not write hoisted box layouts
-            // (which would not be rewritten if the final layout pass is a cache hit).
-            if inputs.run_mode == RunMode::PerformLayout {
-                compute_oof_layout(tree, node_id, &mut output);
-            }
-
-            output
-        })
+                output
+            },
+        )
     }
 }
 
@@ -416,9 +457,50 @@ where
         0.0
     }
 
+    fn compute_intrinsic_widths(&mut self, node_id: NodeId, inputs: IntrinsicWidthsInput) -> IntrinsicWidthsOutput {
+        if let Some(sizes) = self.taffy.nodes[node_id.into()].cache.get_constrained_intrinsic_widths(inputs) {
+            return IntrinsicWidthsOutput { sizes, depends_on_block_constraints: true };
+        }
+        let output = compute_cached_intrinsic_widths(self, node_id, inputs, |tree, node_id, inputs| {
+            let node = &tree.taffy.nodes[node_id.into()];
+            match (node.style.display, tree.child_count(node_id) > 0) {
+                (Display::None, _) => IntrinsicWidthsOutput::default(),
+                #[cfg(feature = "block_layout")]
+                (Display::Block | Display::FlowRoot, true) => compute_block_intrinsic_widths(tree, node_id, inputs),
+                #[cfg(feature = "flexbox")]
+                (Display::Flex, true) => compute_flexbox_intrinsic_widths(tree, node_id, inputs),
+                #[cfg(feature = "grid")]
+                (Display::Grid, true) => compute_grid_intrinsic_widths(tree, node_id, inputs),
+                #[cfg(feature = "grid_lanes")]
+                (Display::GridLanes, true) => compute_grid_lanes_intrinsic_widths(tree, node_id, inputs),
+                (_, false) => {
+                    // Adapt the existing layout callback to measure the raw content box.
+                    let mut style = node.style.clone();
+                    let default = Style::<DefaultCheapStr>::DEFAULT;
+                    style.size = default.size;
+                    style.min_size = default.min_size;
+                    style.max_size = default.max_size;
+                    style.aspect_ratio = None;
+                    style.padding = default.padding;
+                    style.border = default.border;
+                    style.scrollbar_width = 0.0;
+                    compute_leaf_intrinsic_widths(inputs, |_, available_space| {
+                        let input = inputs.layout_input(available_space.width);
+                        let context = tree.taffy.node_context_data.get_mut(node_id.into());
+                        (tree.measure_function)(input, node_id, context, &style).size
+                    })
+                }
+            }
+        });
+        if output.depends_on_block_constraints {
+            self.taffy.nodes[node_id.into()].cache.store_constrained_intrinsic_widths(inputs, output.sizes);
+        }
+        output
+    }
+
     #[inline(always)]
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
-        self.compute_child_layout(
+        self.compute_child_layout::<false>(
             node_id,
             inputs,
             #[cfg(feature = "block_layout")]
@@ -461,6 +543,14 @@ impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, Meas
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
+    fn cache_get_intrinsic_widths(&self, node_id: NodeId) -> Option<IntrinsicSizes> {
+        self.taffy.cache_get_intrinsic_widths(node_id)
+    }
+
+    fn cache_store_intrinsic_widths(&mut self, node_id: NodeId, sizes: IntrinsicSizes) {
+        self.taffy.cache_store_intrinsic_widths(node_id, sizes);
+    }
+
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.taffy.nodes[node_id.into()].cache.get(input)
     }
@@ -505,7 +595,7 @@ where
         inputs: LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
-        self.compute_child_layout(node_id, inputs, block_ctx)
+        self.compute_child_layout::<false>(node_id, inputs, block_ctx)
     }
 }
 
@@ -531,6 +621,15 @@ where
     #[inline(always)]
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
         &self.taffy.nodes[child_node_id.into()].style
+    }
+
+    fn compute_flex_item_layout(&mut self, child_node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
+        self.compute_child_layout::<true>(
+            child_node_id,
+            inputs,
+            #[cfg(feature = "block_layout")]
+            None,
+        )
     }
 }
 
@@ -1051,6 +1150,81 @@ mod tests {
                 known_dimensions.unwrap_or(node_context.cloned().unwrap_or(Size::ZERO))
             },
         )
+    }
+
+    #[test]
+    fn intrinsic_leaf_widths_ignore_own_sizing_styles() {
+        let mut taffy = TaffyTree::new();
+        let leaf = taffy
+            .new_leaf_with_context(
+                Style {
+                    size: Size { width: length(120.0), height: length(40.0) },
+                    min_size: Size { width: length(80.0), height: auto() },
+                    max_size: Size { width: length(100.0), height: auto() },
+                    padding: crate::Rect::length(5.0),
+                    border: crate::Rect::length(2.0),
+                    aspect_ratio: Some(2.0),
+                    ..Style::default()
+                },
+                (),
+            )
+            .unwrap();
+        let mut tree = TaffyView {
+            taffy: &mut taffy,
+            measure_function: |inputs, _, _, style| {
+                compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |_, space| Size {
+                        width: if space.width == AvailableSpace::MinContent { 20.0 } else { 40.0 },
+                        height: 10.0,
+                    },
+                )
+            },
+        };
+        let result = tree.compute_intrinsic_widths(leaf, IntrinsicWidthsInput::default());
+        assert_eq!(result.sizes, IntrinsicSizes { min_content: 20.0, max_content: 40.0 });
+    }
+
+    #[test]
+    fn hidden_intrinsic_widths_are_empty_and_invalidated() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let node = taffy.new_leaf(Style { display: Display::None, ..Style::default() }).unwrap();
+        let inputs = IntrinsicWidthsInput::default();
+        assert_eq!(taffy.as_layout_tree().compute_intrinsic_widths(node, inputs), IntrinsicWidthsOutput::default());
+        assert_eq!(taffy.cache_get_intrinsic_widths(node), Some(IntrinsicSizes::ZERO));
+        taffy.mark_dirty(node).unwrap();
+        assert_eq!(taffy.cache_get_intrinsic_widths(node), None);
+    }
+
+    #[cfg(feature = "flexbox")]
+    #[test]
+    fn wrapping_column_intrinsic_widths_respect_max_height() {
+        let mut taffy: TaffyTree<()> = TaffyTree::new();
+        let child = Style { size: Size { width: length(30.0), height: length(25.0) }, ..Style::default() };
+        let first = taffy.new_leaf(child.clone()).unwrap();
+        let second = taffy.new_leaf(child).unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Column,
+                    flex_wrap: crate::FlexWrap::Wrap,
+                    ..Style::default()
+                },
+                &[first, second],
+            )
+            .unwrap();
+        let mut tree = taffy.as_layout_tree();
+        let inputs = IntrinsicWidthsInput::default();
+        let unconstrained = tree.compute_intrinsic_widths(root, inputs);
+        let constrained =
+            tree.compute_intrinsic_widths(root, IntrinsicWidthsInput { max_height: Some(30.0), ..inputs });
+        assert_eq!(unconstrained.sizes.max_content, 30.0);
+        assert_eq!(constrained.sizes.max_content, 60.0);
+        assert!(constrained.depends_on_block_constraints);
+        assert_eq!(tree.compute_intrinsic_widths(root, inputs), unconstrained);
     }
 
     #[test]

@@ -8,9 +8,7 @@ use crate::style::{
     AlignContent, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CoreStyle, GridItemStyle, Overflow,
     Position,
 };
-use crate::tree::{
-    Layout, LayoutInput, LayoutPartialTreeExt, NodeId, OofCandidates, RequestedAxis, RunMode, SizingMode,
-};
+use crate::tree::{Layout, LayoutInput, LayoutPartialTreeExt, NodeId, OofCandidates, RequestedAxis, RunMode};
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 
@@ -251,7 +249,6 @@ pub(super) fn align_and_position_item(
                 Size::NONE,
                 containing_block_size.map(Option::Some),
                 Size { width: *available_width, height: *available_height },
-                SizingMode::InherentSize,
                 Line::FALSE,
             )
             .map(Option::Some),
@@ -281,7 +278,6 @@ pub(super) fn align_and_position_item(
                             width: available_width,
                             height: AvailableSpace::Definite(grid_area_minus_item_margins_size.height),
                         },
-                        SizingMode::InherentSize,
                         AbsoluteAxis::Horizontal,
                         Line::FALSE,
                     )
@@ -333,7 +329,6 @@ pub(super) fn align_and_position_item(
                                     .unwrap_or(AvailableSpace::Definite(grid_area_minus_item_margins_size.width)),
                                 height: available_height,
                             },
-                            SizingMode::InherentSize,
                             AbsoluteAxis::Vertical,
                             Line::FALSE,
                         )
@@ -369,7 +364,6 @@ pub(super) fn align_and_position_item(
             Size { width, height },
             containing_block_size.map(Option::Some),
             grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
-            SizingMode::InherentSize,
             Line::FALSE,
         )
         .map(Some)
@@ -381,7 +375,6 @@ pub(super) fn align_and_position_item(
         node,
         LayoutInput {
             run_mode: RunMode::PerformLayout,
-            sizing_mode: SizingMode::InherentSize,
             axis: RequestedAxis::Both,
             known_dimensions: size,
             known_dimensions_are_definite: Size { width: true, height: height_is_definite },

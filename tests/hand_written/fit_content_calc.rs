@@ -116,6 +116,23 @@ mod fit_content_calc {
         fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
             resolve_calc(val, basis)
         }
+        fn compute_intrinsic_widths(
+            &mut self,
+            node_id: NodeId,
+            inputs: taffy::IntrinsicWidthsInput,
+        ) -> taffy::IntrinsicWidthsOutput {
+            let node = self.node_from_id_mut(node_id);
+            match node.kind {
+                Kind::Block => taffy::compute_block_intrinsic_widths(node, ROOT, inputs),
+                Kind::Flexbox => taffy::compute_flexbox_intrinsic_widths(node, ROOT, inputs),
+                Kind::Grid => taffy::compute_grid_intrinsic_widths(node, ROOT, inputs),
+                Kind::Leaf { min_width, max_width, .. } => taffy::IntrinsicWidthsOutput {
+                    sizes: taffy::IntrinsicSizes { min_content: min_width, max_content: max_width },
+                    depends_on_block_constraints: false,
+                },
+            }
+        }
+
         fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
             compute_cached_layout(self, node_id, inputs, |parent, node_id, inputs| {
                 let node = parent.node_from_id_mut(node_id);

@@ -1,4 +1,5 @@
 //! Computes the CSS block layout algorithm in the case that the block container being laid out contains only block-level boxes
+use super::intrinsic::{WidthStyles, outer_width, widths};
 use crate::geometry::{FloatInsets, Line, Point, Rect, Size};
 use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, AvailableSpace,
@@ -9,7 +10,10 @@ use crate::tree::{
     AxisStaticPosition, LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates,
     OofPositioningArea,
 };
-use crate::tree::{Baselines, CollapsibleMarginSet, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
+use crate::tree::{
+    Baselines, CollapsibleMarginSet, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutInput, LayoutOutput,
+    RunMode,
+};
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
 use crate::util::sys::Vec;
@@ -415,8 +419,80 @@ struct BlockItem {
     oof_candidates: OofCandidates,
 }
 
+/// Measure the content-box intrinsic widths of a block container.
+pub fn compute_block_intrinsic_widths(
+    tree: &mut impl LayoutBlockContainer,
+    node: NodeId,
+    inputs: IntrinsicWidthsInput,
+) -> IntrinsicWidthsOutput {
+    let parent = Size { width: None, height: inputs.known_height };
+    let mut depends = false;
+    let mut measure = |available_width| {
+        let mut width: f32 = 0.0;
+        #[cfg(feature = "float_layout")]
+        let mut floats = FloatIntrinsicWidthCalculator::new(available_width);
+        for index in 0..tree.child_count(node) {
+            let child = tree.get_child_id(node, index);
+            let style = tree.get_block_child_style(child);
+            if style.box_generation_mode() == BoxGenerationMode::None || style.position().is_out_of_flow() {
+                continue;
+            }
+            let styles = WidthStyles::from_style(&style);
+            let calc = |val, basis| tree.calc(val, basis);
+            let margin = style.margin().resolve_or_zero(None, calc).horizontal_axis_sum();
+            let replaced_cap = if available_width == AvailableSpace::MinContent && style.is_compressible_replaced() {
+                let width = styles.size.width.maybe_resolve(Some(0.0), calc);
+                let max = styles.max_size.width.maybe_resolve(Some(0.0), calc);
+                width.map_or(max, |w| Some(w.maybe_min(max)))
+            } else {
+                None
+            };
+            #[cfg(feature = "float_layout")]
+            let (float, clear) = (style.float().float_direction(), style.clear());
+            drop(style);
+            let (mut child_width, child_depends) = outer_width(
+                tree,
+                child,
+                styles,
+                parent,
+                Size { width: available_width, height: AvailableSpace::MinContent },
+                None,
+            );
+            if let Some(cap) = replaced_cap {
+                let calc = |val, basis| tree.calc(val, basis);
+                let pb = styles.padding_border(None, calc).width;
+                let adjust = if styles.box_sizing == BoxSizing::ContentBox { pb } else { 0.0 };
+                let min = styles.min_size.width.maybe_resolve(None, calc).maybe_add(adjust);
+                child_width = child_width.min(cap + adjust).maybe_max(min).max(pb);
+            }
+            depends |= child_depends;
+            let child_width = child_width + margin;
+            #[cfg(feature = "float_layout")]
+            if let Some(direction) = float {
+                floats.add_float(child_width, direction, clear);
+                continue;
+            }
+            width = width.max(child_width);
+        }
+        #[cfg(feature = "float_layout")]
+        let width = width.max(floats.result());
+        width
+    };
+    widths(measure(AvailableSpace::MinContent), measure(AvailableSpace::MaxContent), depends)
+}
+
 /// Computes the layout of [`LayoutPartialTree`] according to the block layout algorithm
 pub fn compute_block_layout(
+    tree: &mut impl LayoutBlockContainer,
+    node_id: NodeId,
+    inputs: LayoutInput,
+    block_ctx: Option<&mut BlockContext<'_>>,
+) -> LayoutOutput {
+    compute_block::<false>(tree, node_id, inputs, block_ctx)
+}
+
+/// Block layout when the containing flexbox owns preferred-size resolution.
+pub(crate) fn compute_block<const FLEX_ITEM: bool>(
     tree: &mut impl LayoutBlockContainer,
     node_id: NodeId,
     inputs: LayoutInput,
@@ -453,15 +529,15 @@ pub fn compute_block_layout(
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
         .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let clamped_style_size = if inputs.sizing_mode == SizingMode::InherentSize {
+    let clamped_style_size = if FLEX_ITEM {
+        Size::NONE
+    } else {
         style
             .size()
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
             .maybe_apply_aspect_ratio(aspect_ratio)
             .maybe_add(box_sizing_adjustment)
             .maybe_clamp(min_size, max_size)
-    } else {
-        Size::NONE
     };
 
     drop(style);
@@ -493,7 +569,7 @@ pub fn compute_block_layout(
     // Unwrap the block formatting context if one was passed, or else create a new one
     debug_log!("BLOCK");
     let mut output = match block_ctx {
-        Some(inherited_bfc) if !establishes_new_bfc => compute_inner(
+        Some(inherited_bfc) if !establishes_new_bfc => compute_inner::<FLEX_ITEM>(
             tree,
             node_id,
             LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
@@ -502,7 +578,7 @@ pub fn compute_block_layout(
         _ => {
             let mut root_bfc = BlockFormattingContext::new();
             let mut root_ctx = root_bfc.root_block_context();
-            compute_inner(
+            compute_inner::<FLEX_ITEM>(
                 tree,
                 node_id,
                 LayoutInput { known_dimensions: styled_based_known_dimensions, ..inputs },
@@ -520,7 +596,7 @@ pub fn compute_block_layout(
 }
 
 /// Computes the layout of [`LayoutBlockContainer`] according to the block layout algorithm
-fn compute_inner(
+fn compute_inner<const FLEX_ITEM: bool>(
     tree: &mut impl LayoutBlockContainer,
     node_id: NodeId,
     inputs: LayoutInput,
@@ -656,13 +732,8 @@ fn compute_inner(
         return LayoutOutput::from_outer_size(Size { width: container_outer_width, height: 0.0 });
     }
 
-    // Under `SizingMode::ContentSize` the container's own `height`/`min-height` are ignored,
-    // so they cannot serve as the percentage basis for children either
-    // (https://drafts.csswg.org/css-flexbox/#min-size-auto: the content size suggestion
-    // must not be influenced by the item's specified height).
-    let container_percentage_resolution_height = percentage_basis_dimensions
-        .height
-        .or(if inputs.sizing_mode == SizingMode::InherentSize { size.height.maybe_max(min_size.height) } else { None });
+    let style_percentage_basis = if FLEX_ITEM { None } else { size.height.maybe_max(min_size.height) };
+    let container_percentage_resolution_height = percentage_basis_dimensions.height.or(style_percentage_basis);
 
     // 3. Perform final item layout and return content height
     //
@@ -916,14 +987,7 @@ fn compute_inner(
         if child_style.box_generation_mode() == BoxGenerationMode::None {
             drop(child_style);
             tree.set_unrounded_layout(child, &Layout::with_order(order as u32));
-            tree.perform_child_layout(
-                child,
-                Size::NONE,
-                Size::NONE,
-                Size::MAX_CONTENT,
-                SizingMode::InherentSize,
-                Line::FALSE,
-            );
+            tree.perform_child_layout(child, Size::NONE, Size::NONE, Size::MAX_CONTENT, Line::FALSE);
         }
     }
 
@@ -1122,7 +1186,6 @@ fn determine_content_based_container_width(
                 known_dimensions,
                 Size::NONE,
                 Size { width: item_available_width, height: available_space.height },
-                SizingMode::InherentSize,
                 crate::AbsoluteAxis::Horizontal,
                 // Must match the value passed when laying the item out (see `Cache`)
                 if item.is_in_same_bfc { Line::TRUE } else { Line::FALSE },
@@ -1198,7 +1261,6 @@ fn block_item_known_dimensions(
                     Size::NONE,
                     parent_size,
                     Size { width: item_available_width, height: AvailableSpace::MaxContent },
-                    SizingMode::InherentSize,
                     crate::AbsoluteAxis::Horizontal,
                     // Must match the value passed when laying the item out (see `Cache`)
                     if item.is_in_same_bfc { Line::TRUE } else { Line::FALSE },
@@ -1354,7 +1416,6 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
                     Size { width: item_known_width, height: item_known_height },
                     parent_size,
                     Size { width: item_available_width, height: AvailableSpace::MaxContent },
-                    SizingMode::InherentSize,
                     // A float establishes a new block formatting context: its margins do not
                     // collapse with the margins of its children
                     Line::FALSE,
@@ -1464,7 +1525,6 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
             // The inputs to lay the item out with, given the stretch width available to it
             let item_inputs = |tree: &mut Tree, stretch_width: f32| LayoutInput {
                 run_mode,
-                sizing_mode: SizingMode::InherentSize,
                 axis: RequestedAxis::Both,
                 known_dimensions: block_item_known_dimensions(
                     tree,

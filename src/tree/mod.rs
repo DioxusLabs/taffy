@@ -14,9 +14,9 @@ pub mod traits;
 pub use cache::cache_mode_change_evictions;
 pub use cache::{Cache, ClearState};
 pub use layout::{
-    AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, Baselines, CollapsibleMarginSet, Layout, LayoutInput,
-    LayoutOutput, OofCandidate, OofCandidates, OofPositioningArea, RequestedAxis, RunMode, ScrollableOverflow,
-    SizingMode,
+    AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, Baselines, CollapsibleMarginSet, IntrinsicSizes,
+    IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutInput, LayoutOutput, OofCandidate, OofCandidates,
+    OofPositioningArea, RequestedAxis, RunMode, ScrollableOverflow,
 };
 pub use node::NodeId;
 pub(crate) use traits::LayoutPartialTreeExt;

@@ -450,6 +450,14 @@ mod flex_measurement {
 
         fn set_unrounded_layout(&mut self, _: NodeId, _: &Layout) {}
 
+        fn compute_intrinsic_widths(
+            &mut self,
+            _: NodeId,
+            _: taffy::IntrinsicWidthsInput,
+        ) -> taffy::IntrinsicWidthsOutput {
+            taffy::IntrinsicWidthsOutput::default()
+        }
+
         fn compute_child_layout(&mut self, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
             compute_leaf_layout(inputs, self.get_core_container_style(node), |_, _| 0.0, |_, _| Size::ZERO)
         }

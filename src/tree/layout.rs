@@ -128,14 +128,55 @@ pub enum RunMode {
     PerformHiddenLayout,
 }
 
-/// Whether styles should be taken into account when computing size
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-pub enum SizingMode {
-    /// Only content contributions should be taken into account
-    ContentSize,
-    /// Inherent size styles should be taken into account in addition to content contributions
-    InherentSize,
+/// The intrinsic widths of a node's content box, before its own sizing styles apply.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct IntrinsicSizes {
+    /// The width of the content under a min-content constraint.
+    pub min_content: f32,
+    /// The width of the content with no soft wrapping.
+    pub max_content: f32,
+}
+
+impl IntrinsicSizes {
+    /// Intrinsic widths of empty content.
+    pub const ZERO: Self = Self { min_content: 0.0, max_content: 0.0 };
+
+    /// Select an intrinsic width or resolve a shrink-to-fit width.
+    pub fn fit(self, available: AvailableSpace) -> f32 {
+        match available {
+            AvailableSpace::MinContent => self.min_content,
+            AvailableSpace::MaxContent => self.max_content,
+            AvailableSpace::Definite(width) => f32_max(self.min_content, f32_min(width, self.max_content)),
+        }
+    }
+}
+
+/// Block-axis constraints supplied by the parent when measuring intrinsic widths.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct IntrinsicWidthsInput {
+    /// The available height inside the node's content box.
+    pub available_height: AvailableSpace,
+    /// The height of the containing block, for percentage resolution.
+    pub parent_height: Option<f32>,
+    /// The exact content-box height, if the parent has determined one.
+    pub known_height: Option<f32>,
+    /// A resolved maximum content-box height imposed by the parent.
+    pub max_height: Option<f32>,
+}
+
+impl Default for IntrinsicWidthsInput {
+    fn default() -> Self {
+        Self { available_height: AvailableSpace::MaxContent, parent_height: None, known_height: None, max_height: None }
+    }
+}
+
+/// The result of an intrinsic width calculation.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct IntrinsicWidthsOutput {
+    /// Unclamped content-box widths.
+    pub sizes: IntrinsicSizes,
+    /// Whether a different block-axis constraint could change these widths.
+    pub depends_on_block_constraints: bool,
 }
 
 /// A set of margins that are available for collapsing with for block layout's margin collapsing
@@ -230,8 +271,6 @@ impl TryFrom<RequestedAxis> for AbsoluteAxis {
 pub struct LayoutInput {
     /// Whether we only need to know the Node's size, or whether we need to perform a full layout
     pub run_mode: RunMode,
-    /// Whether a Node's style sizes should be taken into account or ignored
-    pub sizing_mode: SizingMode,
     /// Which axis we need the size of
     pub axis: RequestedAxis,
 
@@ -278,7 +317,6 @@ impl LayoutInput {
         known_dimensions_are_definite: Size { width: true, height: true },
         parent_size: Size::NONE,
         available_space: Size::MAX_CONTENT,
-        sizing_mode: SizingMode::InherentSize,
         axis: RequestedAxis::Both,
         vertical_margins_are_collapsible: Line::FALSE,
     };
@@ -292,7 +330,6 @@ impl LayoutInput {
     pub fn transpose(self) -> LayoutInput {
         LayoutInput {
             run_mode: self.run_mode,
-            sizing_mode: self.sizing_mode,
             axis: self.axis.transpose(),
             known_dimensions: self.known_dimensions.transpose(),
             known_dimensions_are_definite: self.known_dimensions_are_definite.transpose(),
