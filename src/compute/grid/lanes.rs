@@ -504,7 +504,8 @@ fn measure_margin_box_baselines(
 
 /// Shim the baseline-aligned items so that the baselines of those starting in the same track line up.
 /// `start_track` returns `None` for an item that has not been placed yet: track sizing assumes such items
-/// are in every track, so they share a baseline with each other and with the items of every track.
+/// are in every track, so they are shimmed to the largest baseline of any track, and the items of each track
+/// to the larger of their track's baseline and that of the unplaced items.
 fn shim_baseline_aligned_items(
     items: &mut [GridItem],
     margin_box_baselines: &[Option<f32>],
@@ -522,12 +523,13 @@ fn shim_baseline_aligned_items(
         };
         *group_baseline = f32_max(*group_baseline, baseline);
     }
+    let any_track_baseline = track_baselines.iter().copied().fold(unplaced_baseline, f32_max);
     for (index, baseline) in margin_box_baselines.iter().enumerate() {
         let Some(baseline) = *baseline else { continue };
         let item = &mut items[index];
         let group_baseline = match start_track(item, index) {
             Some(track) => f32_max(track_baselines[track], unplaced_baseline),
-            None => unplaced_baseline,
+            None => any_track_baseline,
         };
         item.baseline_shim = group_baseline - baseline;
         item.known_dimensions_cache = None;
