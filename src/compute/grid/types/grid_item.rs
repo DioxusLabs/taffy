@@ -28,7 +28,7 @@ pub(in super::super) struct GridItem {
     pub node: NodeId,
 
     /// The index of the item in the children array
-    pub source_order: u16,
+    pub source_order: u32,
 
     /// The item's definite row-start and row-end, as resolved by the placement algorithm
     /// (in origin-zero coordinates). Set by the placement algorithm.
@@ -118,7 +118,7 @@ impl GridItem {
         style: S,
         parent_align_items: AlignItems,
         parent_justify_items: AlignItems,
-        source_order: u16,
+        source_order: u32,
     ) -> Self {
         const UNPLACED: Line<OriginZeroLine> = Line { start: OriginZeroLine(0), end: OriginZeroLine(0) };
         GridItem {

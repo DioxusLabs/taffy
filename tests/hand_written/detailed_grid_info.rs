@@ -431,6 +431,37 @@ mod detailed_grid_info {
         assert_eq!(tree.layout(definite_item).unwrap().order, 1);
     }
 
+    /// Document order is kept beyond `u16::MAX` children
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_document_order_beyond_u16_max_children() {
+        let mut tree = new_test_tree();
+        let child_count = u16::MAX as usize + 2;
+        let children: Vec<NodeId> = (0..child_count)
+            .map(|_| {
+                tree.new_leaf(Style { size: Size { width: auto(), height: length(1.0) }, ..Default::default() })
+                    .unwrap()
+            })
+            .collect();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(10.0), height: auto() },
+                    grid_template_columns: vec![length(10.0)],
+                    ..Default::default()
+                },
+                &children,
+            )
+            .unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        for index in [0, 1, u16::MAX as usize, u16::MAX as usize + 1] {
+            let layout = tree.layout(children[index]).unwrap();
+            assert_eq!(layout.order, index as u32);
+            assert_eq!(layout.location.y, index as f32);
+        }
+    }
+
     /// Lay out a grid lanes container holding a single 100px wide item that spans two columns,
     /// and return its resolved columns
     #[cfg(feature = "grid_lanes")]

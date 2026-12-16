@@ -1,0 +1,23 @@
+<test name="grid_lanes_row_baseline_mixed_placement__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" align-items="baseline" grid-lanes-direction="row" fit-tolerance="0px" grid-template-rows="auto">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" width="20px" padding-top="40px" grid-row-start="1">
+        <div box-sizing="content-box" direction="rtl" position="relative" height="10px"/>
+      </div>
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" width="20px" padding-bottom="40px">
+        <div box-sizing="content-box" direction="rtl" position="relative" height="10px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="40" height="90">
+      <node x="20" y="0" width="20" height="50" resolved-rows="10px" resolved-columns="20px">
+        <node x="0" y="40" width="20" height="10"/>
+      </node>
+      <node x="0" y="40" width="20" height="50" resolved-rows="10px" resolved-columns="20px">
+        <node x="0" y="0" width="20" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>
