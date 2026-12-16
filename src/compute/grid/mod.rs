@@ -405,7 +405,7 @@ pub(crate) fn compute_grid<Tree: LayoutGridContainer, const INTRINSIC: bool, con
             child_style,
             align_items,
             justify_items,
-            index as u16,
+            index as u32,
         ));
     }
 
@@ -795,7 +795,7 @@ pub(crate) fn compute_grid<Tree: LayoutGridContainer, const INTRINSIC: bool, con
             item.node,
             index as u32,
             grid_area,
-            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
+            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top }.map(Some),
             container_alignment_styles,
             InBothAbsAxis { horizontal: false, vertical: false },
             item.baseline_shim,
