@@ -16,7 +16,7 @@ pub(crate) fn grid_items<'a>(children: impl Iterator<Item = (usize, &'a Style)>)
                 style,
                 AlignSelf::START,
                 AlignSelf::START,
-                index as u16,
+                index as u32,
             )
         })
         .collect()

@@ -610,7 +610,7 @@ impl ItemGroup {
         };
         let mut item = GridItem {
             node: self.node,
-            source_order: u16::MAX,
+            source_order: u32::MAX,
             row,
             column,
             is_compressible_replaced: false,
@@ -839,7 +839,7 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
             child_style,
             constants.align_items,
             constants.justify_items,
-            index as u16,
+            index as u32,
         );
         let grid_axis_lines = Line { start: OriginZeroLine(0), end: OriginZeroLine(span as i16) };
         let stacking_self_alignment = match grid_axis {
@@ -1093,7 +1093,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             AbstractAxis::Block => InBothAbsAxis { horizontal: stacking_axis_placement, vertical: grid_axis_placement },
         };
         let mut item =
-            GridItem::new_with_style_and_order(child_node, child_style, align_items, justify_items, index as u16);
+            GridItem::new_with_style_and_order(child_node, child_style, align_items, justify_items, index as u32);
         // Items are not stretched in the stacking axis when measured: they take their max-content size
         let stacking_self_alignment = match stacking_axis {
             AbstractAxis::Inline => &mut item.justify_self,
