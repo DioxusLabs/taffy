@@ -29,8 +29,9 @@ use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{
     AlignContentKeyword, AlignItemsKeyword, AlignmentSafety, BoxGenerationMode, BoxSizing, CheapCloneStr, CoreStyle,
-    Direction, GridAreaAxis, GridContainerStyle, GridItemStyle, GridPlacement, LayoutGridContainer, LengthPercentage,
-    MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, RequestedAxis, style_helpers::*,
+    Direction, GenericGridTemplateComponent, GenericRepetition, GridAreaAxis, GridContainerStyle, GridItemStyle,
+    GridPlacement, LayoutGridContainer, LengthPercentage, MaxTrackSizingFunction, MinTrackSizingFunction, Overflow,
+    RepetitionCount, RequestedAxis, style_helpers::*,
 };
 
 /// Detailed layout information from computing a Grid Lanes container.
@@ -686,6 +687,214 @@ fn collect_item_groups(
     groups
 }
 
+/// Create the resolver for the line names of the grid axis, along with the number of explicit tracks in that axis
+fn grid_axis_line_resolver<Style: GridContainerStyle>(
+    style: &Style,
+    grid_axis: AbstractAxis,
+    auto_repetition_count: u16,
+    template_track_count: u16,
+) -> (NamedLineResolver<Style::CustomIdent>, u16) {
+    let (col_auto_repetition_count, row_auto_repetition_count) = match grid_axis {
+        AbstractAxis::Inline => (auto_repetition_count, 0),
+        AbstractAxis::Block => (0, auto_repetition_count),
+    };
+    let mut name_resolver = NamedLineResolver::new(style, col_auto_repetition_count, row_auto_repetition_count);
+    let explicit_track_count = match grid_axis {
+        AbstractAxis::Inline => template_track_count.max(name_resolver.area_column_count()),
+        AbstractAxis::Block => template_track_count.max(name_resolver.area_row_count()),
+    }
+    .min(MAX_GRID_TRACKS);
+    match grid_axis {
+        AbstractAxis::Inline => name_resolver.set_explicit_column_count(explicit_track_count),
+        AbstractAxis::Block => name_resolver.set_explicit_row_count(explicit_track_count),
+    }
+    (name_resolver, explicit_track_count)
+}
+
+/// Resolve the hypothetical size of each track of an auto-repeat that has intrinsically sized tracks, from which
+/// the number of repetitions is computed (<https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat>).
+///
+/// Which tracks an item ends up in is not known until the number of repetitions is, so the tracks are sized as
+/// if every item were auto-placed, with the repeat expanded far enough to hold each item at each of its possible
+/// positions relative to the repeated tracks. The sizes are indexed by the track's position within the repeat.
+fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    constants: &GridContainerConstants,
+    grid_axis: AbstractAxis,
+    single_repetition_track_count: u16,
+) -> Vec<f32> {
+    let style = tree.get_grid_container_style(node);
+    let inner_node_size = constants.inner_node_size;
+
+    let template = match grid_axis {
+        AbstractAxis::Inline => style.grid_template_columns(),
+        AbstractAxis::Block => style.grid_template_rows(),
+    };
+    let mut tracks_before_repeat = 0usize;
+    let mut repeat_track_count = 0usize;
+    for track_def in template.into_iter().flatten() {
+        match track_def {
+            GenericGridTemplateComponent::Single(_) => tracks_before_repeat += 1,
+            GenericGridTemplateComponent::Repeat(repeat) => match repeat.count() {
+                RepetitionCount::Count(count) => tracks_before_repeat += count as usize * repeat.track_count() as usize,
+                RepetitionCount::AutoFit | RepetitionCount::AutoFill => {
+                    repeat_track_count = repeat.track_count() as usize;
+                    break;
+                }
+            },
+        }
+    }
+
+    // The largest span decides the number of repetitions, but a span between named lines can itself depend on
+    // that number. Such spans are counted as a single track here.
+    let grid_placement = |child_style: &Tree::GridItemStyle<'_>| match grid_axis {
+        AbstractAxis::Inline => child_style.grid_column(),
+        AbstractAxis::Block => child_style.grid_row(),
+    };
+    let span_of = |placement: Line<OriginZeroGridPlacement>| match placement.is_definite() {
+        true => placement.resolve_definite_grid_lines().span(),
+        false => placement.indefinite_span(),
+    };
+    let is_in_flow = |child_style: &Tree::GridItemStyle<'_>| {
+        child_style.box_generation_mode() != BoxGenerationMode::None && !child_style.position().is_out_of_flow()
+    };
+    let largest_span = tree
+        .child_ids(node)
+        .map(|child_node| tree.get_grid_child_style(child_node))
+        .filter(is_in_flow)
+        .map(|child_style| {
+            span_of(grid_placement(&child_style).into_origin_zero_ignoring_named(single_repetition_track_count))
+        })
+        .max()
+        .unwrap_or(0) as usize;
+    let repetition_count = 2 + largest_span.saturating_sub(2) / repeat_track_count;
+    let track_count = (single_repetition_track_count as usize + (repetition_count - 1) * repeat_track_count)
+        .min(MAX_GRID_TRACKS as usize);
+
+    let (name_resolver, _) = grid_axis_line_resolver(&style, grid_axis, repetition_count as u16, track_count as u16);
+    let grid_axis_counts = TrackCounts::from_raw(0, track_count as u16, 0);
+    let stacking_axis_lines = Line { start: OriginZeroLine(0), end: OriginZeroLine(1) };
+    let mut items: Vec<GridItem> = Vec::new();
+    for (index, child_node) in tree.child_ids(node).enumerate() {
+        let child_style = tree.get_grid_child_style(child_node);
+        if !is_in_flow(&child_style) {
+            continue;
+        }
+        let placement = match grid_axis {
+            AbstractAxis::Inline => name_resolver.resolve_column_names(&grid_placement(&child_style)),
+            AbstractAxis::Block => name_resolver.resolve_row_names(&grid_placement(&child_style)),
+        }
+        .into_origin_zero(track_count as u16);
+        let span = span_of(placement).min(track_count as u16);
+        let mut item = GridItem::new_with_style_and_order(
+            child_node,
+            child_style,
+            constants.align_items,
+            constants.justify_items,
+            index as u16,
+        );
+        let grid_axis_lines = Line { start: OriginZeroLine(0), end: OriginZeroLine(span as i16) };
+        let stacking_self_alignment = match grid_axis {
+            AbstractAxis::Inline => {
+                item.column = grid_axis_lines;
+                item.row = stacking_axis_lines;
+                &mut item.align_self
+            }
+            AbstractAxis::Block => {
+                item.row = grid_axis_lines;
+                item.column = stacking_axis_lines;
+                &mut item.justify_self
+            }
+        };
+        if stacking_self_alignment.is_stretch_or_normal() {
+            *stacking_self_alignment = AlignSelf::START;
+        }
+        items.push(item);
+    }
+
+    let mut grid_axis_tracks = GridTrackVec::new();
+    initialize_grid_tracks(
+        &mut grid_axis_tracks,
+        grid_axis_counts,
+        &style,
+        grid_axis.as_abs_naive(),
+        repetition_count as u16,
+        |_| true,
+    );
+    drop(name_resolver);
+    drop(style);
+
+    let groups = collect_item_groups(tree, &mut items, grid_axis, inner_node_size);
+    items.clear();
+    for group in groups.iter() {
+        let span = group.span as usize;
+        for start in 0..=track_count - span {
+            let grid_axis_lines = Line {
+                start: grid_axis_counts.track_to_prev_oz_line(start as u16),
+                end: grid_axis_counts.track_to_prev_oz_line((start + span) as u16),
+            };
+            let grid_axis_indexes = Line { start: (2 * start) as u16, end: (2 * (start + span)) as u16 };
+            items.push(group.virtual_item(
+                tree,
+                grid_axis,
+                &grid_axis_tracks,
+                grid_axis_lines,
+                grid_axis_indexes,
+                stacking_axis_lines,
+                inner_node_size,
+            ));
+        }
+    }
+
+    let mut stacking_axis_tracks = [
+        GridTrack::gutter(LengthPercentage::ZERO),
+        GridTrack::new(MinTrackSizingFunction::AUTO, MaxTrackSizingFunction::AUTO),
+        GridTrack::gutter(LengthPercentage::ZERO),
+    ];
+    match grid_axis {
+        AbstractAxis::Inline => {
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &grid_axis_tracks, &stacking_axis_tracks)
+        }
+        AbstractAxis::Block => {
+            determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks)
+        }
+    }
+    let (grid_axis_alignment, stacking_axis_alignment) = match grid_axis {
+        AbstractAxis::Inline => (constants.justify_content, constants.align_content),
+        AbstractAxis::Block => (constants.align_content, constants.justify_content),
+    };
+    track_sizing_algorithm(
+        tree,
+        grid_axis,
+        constants.inner_min_size.get(grid_axis),
+        constants.inner_max_size.get(grid_axis),
+        grid_axis_alignment,
+        stacking_axis_alignment,
+        constants.available_grid_space,
+        inner_node_size,
+        &mut grid_axis_tracks,
+        &mut stacking_axis_tracks,
+        &mut items,
+        |_, _, _| None,
+        false,
+    );
+
+    // The size of a track of the repeat is the largest growth limit among its repetitions. Sizes are floored so
+    // that zero-sized tracks cannot repeat without limit.
+    let repeat_tracks = || grid_axis_tracks.iter().skip(1).step_by(2).skip(tracks_before_repeat);
+    (0..repeat_track_count)
+        .map(|index| {
+            repeat_tracks()
+                .take(repeat_track_count * repetition_count)
+                .skip(index)
+                .step_by(repeat_track_count)
+                .map(|track| track.fit_content_limited_growth_limit())
+                .fold(1.0, f32_max)
+        })
+        .collect()
+}
+
 /// Grid Lanes layout algorithm
 pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     tree: &mut Tree,
@@ -693,7 +902,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     inputs: LayoutInput,
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
-    let style = tree.get_grid_container_style(node);
+    let mut style = tree.get_grid_container_style(node);
     let constants = compute_container_constants(tree, &style, inputs);
     let GridContainerConstants {
         direction,
@@ -769,27 +978,47 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         None => AutoRepeatStrategy::MinRepetitionsThatDoOverflow,
     });
 
-    let (auto_repetition_count, template_track_count) = compute_explicit_grid_size_in_axis(
+    let (mut auto_repetition_count, mut template_track_count) = compute_explicit_grid_size_in_axis(
         &style,
         auto_fit_container_size.get(grid_axis),
         auto_repeat_fit_strategy.get(grid_axis),
         |val, basis| tree.calc(val, basis),
         grid_axis.as_abs_naive(),
+        None,
     );
-    let (col_auto_repetition_count, row_auto_repetition_count) = match grid_axis {
-        AbstractAxis::Inline => (auto_repetition_count, 0),
-        AbstractAxis::Block => (0, auto_repetition_count),
-    };
-    let mut name_resolver = NamedLineResolver::new(&style, col_auto_repetition_count, row_auto_repetition_count);
-    let explicit_track_count = match grid_axis {
-        AbstractAxis::Inline => template_track_count.max(name_resolver.area_column_count()),
-        AbstractAxis::Block => template_track_count.max(name_resolver.area_row_count()),
+    // A template that is only valid if its auto-repeat may have intrinsically sized tracks repeats as many times
+    // as fit once those tracks are given hypothetical sizes
+    if template_track_count == 0 {
+        let (is_intrinsic_auto_repeat, single_repetition_track_count) = compute_explicit_grid_size_in_axis(
+            &style,
+            None,
+            auto_repeat_fit_strategy.get(grid_axis),
+            |val, basis| tree.calc(val, basis),
+            grid_axis.as_abs_naive(),
+            Some(&[]),
+        );
+        if is_intrinsic_auto_repeat == 1 {
+            drop(style);
+            // The track list repeats once when there is no size to fill, whatever the size of its tracks
+            let track_sizes = match auto_fit_container_size.get(grid_axis) {
+                Some(_) => {
+                    intrinsic_auto_repeat_track_sizes(tree, node, &constants, grid_axis, single_repetition_track_count)
+                }
+                None => Vec::new(),
+            };
+            style = tree.get_grid_container_style(node);
+            (auto_repetition_count, template_track_count) = compute_explicit_grid_size_in_axis(
+                &style,
+                auto_fit_container_size.get(grid_axis),
+                auto_repeat_fit_strategy.get(grid_axis),
+                |val, basis| tree.calc(val, basis),
+                grid_axis.as_abs_naive(),
+                Some(&track_sizes),
+            );
+        }
     }
-    .min(MAX_GRID_TRACKS);
-    match grid_axis {
-        AbstractAxis::Inline => name_resolver.set_explicit_column_count(explicit_track_count),
-        AbstractAxis::Block => name_resolver.set_explicit_row_count(explicit_track_count),
-    }
+    let (name_resolver, explicit_track_count) =
+        grid_axis_line_resolver(&style, grid_axis, auto_repetition_count, template_track_count);
 
     // 2. Create the grid items
     // Items with a definite grid-axis position come first so that they alone can be passed to the track sizing

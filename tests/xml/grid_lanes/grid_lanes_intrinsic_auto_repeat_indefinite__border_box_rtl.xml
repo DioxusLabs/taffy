@@ -1,0 +1,19 @@
+<test name="grid_lanes_intrinsic_auto_repeat_indefinite__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="rtl" position="absolute" align-items="start" width="600px">
+      <div display="grid-lanes" direction="rtl" position="relative" fit-tolerance="0px" grid-template-columns="repeat(auto-fill, auto)">
+        <div direction="rtl" position="relative" width="100px" height="20px"/>
+        <div direction="rtl" position="relative" width="100px" height="20px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="600" height="40">
+      <node x="500" y="0" width="100" height="40">
+        <node x="0" y="0" width="100" height="20"/>
+        <node x="0" y="20" width="100" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>

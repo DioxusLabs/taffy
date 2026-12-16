@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: item margins contribute to the track size
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid-lanes; fit-tolerance: 0px; width: 300px; grid-template-columns: repeat(auto-fill, max-content);">
+  <div style="width: 70px; height: 20px; margin: 0px 5px;"></div>
+</div>
+
+</body>
+</html>

@@ -81,6 +81,24 @@ Spec: [CSS Grid Layout Level 3](https://drafts.csswg.org/css-grid-3/).
 - **Spec** ([§4.4](https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm)): an item's outer size is floored at zero, and the gap is then added to it to advance the running position of its tracks.
 - **Taffy and Chrome**: the gap is added to the item's outer size first and the sum is floored at zero, so an item whose margin box is negative reduces the gap that follows it. The running position still never decreases.
 
+### Hypothetical track sizes of an intrinsic auto-repeat
+
+- **Spec** ([§3.1.1](https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat)): the tracks of the expanded track listing are initialized and their intrinsic sizes resolved, and the hypothetical size of a repeated track is the largest of its resulting sizes, which is the base size of those tracks.
+- **Taffy and Chrome**: the growth limit of those tracks is used instead, so an `auto` track repeats at the max-content size of the items rather than at their min-content size.
+
+### Flexible and outside intrinsic tracks with an intrinsic auto-repeat (not yet implemented)
+
+- **Spec** ([§3.1.1](https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat)): an auto-repeat accepts any track size, including flexible ones, and may be combined with intrinsically sized or flexible tracks outside of the repeat.
+- **Taffy and Chrome**: an auto-repeat that contains a flexible track, or that is combined with an intrinsically sized or flexible track outside of the repeat, makes the track listing invalid, and it is treated as `none`. This is not an intentional deviation: the spec behaviour is not implemented yet.
+
+### Where Taffy follows the spec rather than Chrome
+
+- **Container baseline in the stacking axis** ([§6.5](https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment)): the baseline comes from the first item of each track, and one is synthesized only if none of those items has a baseline. Chrome uses a later item of a track when the track's first item has no baseline.
+- **Hypothetical track sizes of an intrinsic auto-repeat are per track of the repeat** ([§3.1.1](https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat)): the hypothetical size of a repeated track is the largest among its own repetitions. Chrome shares the largest size between all tracks of the repeat that have the same track sizing function.
+- **The last track of the hypothetical track listing is included** ([§3.1.1](https://drafts.csswg.org/css-grid-3/#intrinsic-auto-repeat)): every track of the expanded track listing counts towards the hypothetical size of its repeated track. Chrome leaves out the last one.
+
+Both auto-repeat differences only show when an item spans a fixed track outside of the repeat as well as tracks of the repeat.
+
 ## Leaf
 
 No known deviations.

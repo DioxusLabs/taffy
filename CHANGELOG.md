@@ -13,6 +13,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Stacking-axis content distribution and self-alignment.
 - Baseline alignment of items in the grid axis, and a container first baseline taken from the items placed first in each track.
 - Absolutely positioned children.
+- Intrinsically sized tracks (`auto`, `min-content`, `max-content`, `fit-content()` and `minmax()` of those) in `repeat(auto-fill | auto-fit, ...)`.
 - `DetailedLayoutInfo::GridLanes` (`DetailedGridLanesInfo`) for grid lanes containers.
 
 ### Fixed
