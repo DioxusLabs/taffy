@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>An auto-placed item shares a baseline with a definitely placed item</title>
+</head>
+<body>
+<div id="test-root" style="display: grid-lanes; fit-tolerance: 0px; grid-lanes-direction: row; grid-template-rows: auto; align-items: baseline;">
+  <div style="display: grid; grid-row: 1; width: 20px; padding-top: 40px;">
+    <div style="height: 10px;"></div>
+  </div>
+  <div style="display: grid; width: 20px; padding-bottom: 40px;">
+    <div style="height: 10px;"></div>
+  </div>
+</div>
+</body>
+</html>

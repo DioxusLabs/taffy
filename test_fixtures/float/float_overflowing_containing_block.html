@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Three floats fit exactly in a containing block wider than the BFC.
+    The third float spans two segments and fits between the first two.
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flow-root; width: 100px;">
+  <div style="display: block; width: 300px;">
+    <div style="display: block; float: left; width: 120px; height: 30px;"></div>
+    <div style="display: block; float: right; width: 120px; height: 50px;"></div>
+    <div style="display: block; float: right; width: 60px; height: 40px;"></div>
+  </div>
+</div>
+
+</body>
+</html>
