@@ -815,18 +815,33 @@ impl FloatContext {
                 let has_trail_float = has_float[trail as usize];
                 let mut fit_insets = FloatInsets::ZERO;
                 let mut stretch_insets = FloatInsets::ZERO;
-                fit_insets[lead] =
-                    if has_lead_float { insets[lead].max(margin_insets[lead]) } else { margin_insets[lead] };
+                // A negative margin on the side without a float does not widen the space beside a float
+                // on the other side: the box stays within the containing block edge there, and moves
+                // below the float if its border box no longer fits
+                fit_insets[lead] = if has_lead_float {
+                    insets[lead].max(margin_insets[lead])
+                } else if has_trail_float {
+                    margin_insets[lead].max(containing_block_insets[lead])
+                } else {
+                    margin_insets[lead]
+                };
                 stretch_insets[lead] = fit_insets[lead];
                 fit_insets[trail] = if has_trail_float {
                     insets[trail].max(containing_block_insets[trail])
+                } else if has_lead_float {
+                    containing_block_insets[trail]
                 } else {
                     // A positive trailing margin may overflow the containing block edge (it does
                     // not affect fit), but a negative one widens the space for the border box
                     margin_insets[trail].min(containing_block_insets[trail])
                 };
-                stretch_insets[trail] =
-                    if has_trail_float { insets[trail].max(margin_insets[trail]) } else { margin_insets[trail] };
+                stretch_insets[trail] = if has_trail_float {
+                    insets[trail].max(margin_insets[trail])
+                } else if has_lead_float {
+                    margin_insets[trail].max(containing_block_insets[trail])
+                } else {
+                    margin_insets[trail]
+                };
                 BfcSlot {
                     segment_id: Some(start_idx),
                     x: fit_insets.left,

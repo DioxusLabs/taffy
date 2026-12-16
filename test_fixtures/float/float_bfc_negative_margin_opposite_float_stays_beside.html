@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A small negative margin on the side opposite the float does not widen an auto-width BFC root beside the float.
+    Reduced from WPT css/CSS2/floats/floats-wrap-bfc-with-margin-002.tentative.html
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; width: 100px;">
+  <div style="display: block; float: left; width: 50px; height: 30px;"></div>
+  <div style="display: flow-root; height: 20px; margin-right: -20px;"></div>
+  <div style="display: block; height: 30px;"></div>
+  <div style="display: block; float: right; width: 50px; height: 30px;"></div>
+  <div style="display: flow-root; height: 20px; margin-left: -20px;"></div>
+</div>
+
+</body>
+</html>
