@@ -1,0 +1,15 @@
+<test name="grid_lanes_spanning_ratio_space_between__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" justify-content="space-between" width="200px" fit-tolerance="0px" grid-template-columns="50px 50px">
+      <div direction="ltr" position="relative" aspect-ratio="1" grid-column-start="span 2"/>
+      <div direction="ltr" position="relative" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="220">
+      <node x="0" y="0" width="200" height="200"/>
+      <node x="0" y="200" width="50" height="20"/>
+    </node>
+  </expectations>
+</test>

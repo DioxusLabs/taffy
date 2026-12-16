@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>Percentage margin includes distributed track spacing</title>
+</head>
+<body>
+<div id="test-root" style="display: grid-lanes; fit-tolerance: 0px; width: 200px; grid-template-columns: 50px 50px; justify-content: space-between;">
+  <div style="grid-column: span 2; height: 20px; margin-top: 10%;"></div>
+  <div style="height: 20px;"></div>
+</div>
+</body>
+</html>
