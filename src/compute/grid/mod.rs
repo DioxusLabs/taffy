@@ -312,6 +312,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.width,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Horizontal,
+        None,
     );
     let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis(
         &style,
@@ -319,6 +320,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.height,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Vertical,
+        None,
     );
 
     // type CustomIdent<'a> = <<Tree as LayoutPartialTree>::CoreContainerStyle<'_> as CoreStyle>::CustomIdent;

@@ -6,10 +6,7 @@
 //!
 //! Current limitation: only first baselines are supported.
 use super::alignment::{align_and_position_item, align_tracks};
-use super::explicit_grid::{
-    AutoRepeatStrategy, compute_explicit_grid_size_in_axis, compute_explicit_grid_size_with_intrinsic_auto_repeat,
-    initialize_grid_tracks,
-};
+use super::explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis, initialize_grid_tracks};
 use super::placement::ItemPlacement;
 use super::track_sizing::{
     determine_if_item_crosses_flexible_or_intrinsic_tracks, resolve_item_track_indexes, track_sizing_algorithm,
@@ -987,19 +984,19 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.get(grid_axis),
         |val, basis| tree.calc(val, basis),
         grid_axis.as_abs_naive(),
+        None,
     );
     // A template that is only valid if its auto-repeat may have intrinsically sized tracks repeats as many times
     // as fit once those tracks are given hypothetical sizes
     if template_track_count == 0 {
-        let (is_intrinsic_auto_repeat, single_repetition_track_count) =
-            compute_explicit_grid_size_with_intrinsic_auto_repeat(
-                &style,
-                None,
-                auto_repeat_fit_strategy.get(grid_axis),
-                |val, basis| tree.calc(val, basis),
-                grid_axis.as_abs_naive(),
-                Some(&[]),
-            );
+        let (is_intrinsic_auto_repeat, single_repetition_track_count) = compute_explicit_grid_size_in_axis(
+            &style,
+            None,
+            auto_repeat_fit_strategy.get(grid_axis),
+            |val, basis| tree.calc(val, basis),
+            grid_axis.as_abs_naive(),
+            Some(&[]),
+        );
         if is_intrinsic_auto_repeat == 1 {
             drop(style);
             // The track list repeats once when there is no size to fill, whatever the size of its tracks
@@ -1010,7 +1007,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 None => Vec::new(),
             };
             style = tree.get_grid_container_style(node);
-            (auto_repetition_count, template_track_count) = compute_explicit_grid_size_with_intrinsic_auto_repeat(
+            (auto_repetition_count, template_track_count) = compute_explicit_grid_size_in_axis(
                 &style,
                 auto_fit_container_size.get(grid_axis),
                 auto_repeat_fit_strategy.get(grid_axis),
