@@ -901,7 +901,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     node: NodeId,
     inputs: LayoutInput,
 ) -> LayoutOutput {
-    let LayoutInput { known_dimensions, run_mode, .. } = inputs;
+    let LayoutInput { run_mode, .. } = inputs;
     let mut style = tree.get_grid_container_style(node);
     let constants = compute_container_constants(tree, &style, inputs);
     let GridContainerConstants {
@@ -913,7 +913,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         padding_border_size,
         min_size,
         max_size,
-        preferred_size,
+        resolved_style_size,
         scrollbar_gutter,
         #[cfg(feature = "content_size")]
         is_scroll_container,
@@ -1271,7 +1271,6 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let track_size_sum = grid_axis_tracks.iter().map(|track| track.base_size).sum::<f32>();
 
     // The container's grid-axis size is now final
-    let resolved_style_size = known_dimensions.or(preferred_size);
     let grid_axis_border_box = resolved_style_size
         .get(grid_axis)
         .unwrap_or(track_size_sum + content_box_inset.grid_axis_sum(grid_axis.as_abs_naive()))
