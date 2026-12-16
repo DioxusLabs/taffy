@@ -221,6 +221,16 @@ struct Opening {
     range: Line<f32>,
     /// Index of the item placed directly before the space, if it was placed by normal placement or backfilling
     item_above: Option<usize>,
+    /// Index of the next skipped space in the track that is larger than this one (if any), which lets a search
+    /// skip over the spaces in between once this one has proved too small
+    next_larger: Option<usize>,
+}
+
+impl Opening {
+    /// Stacking-axis size of the skipped space
+    fn size(&self) -> f32 {
+        self.range.end - self.range.start
+    }
 }
 
 /// Outcome of carving a backfilled item out of a track's openings
@@ -256,12 +266,43 @@ struct TrackState {
 }
 
 impl TrackState {
-    /// All openings of the track, the unbounded open end last
-    fn skipped_and_open_end(&self) -> impl Iterator<Item = Line<f32>> + '_ {
-        self.skipped
-            .iter()
-            .map(|opening| opening.range)
-            .chain(core::iter::once(Line { start: self.running_position, end: f32::INFINITY }))
+    /// The lowest position at or after `position` at which an item of size `extent` fits into one of the track's
+    /// openings, and whether that opening is a skipped space (rather than the track's open end)
+    fn first_fit(&self, position: f32, extent: f32) -> (f32, bool) {
+        let mut index = self.skipped.partition_point(|opening| opening.range.end < position);
+        while let Some(opening) = self.skipped.get(index) {
+            let start = f32_max(opening.range.start, position);
+            if opening.range.end - start >= extent {
+                return (start, true);
+            }
+            // A space that is large enough but begins before `position` says nothing about the ones after it
+            index = if opening.size() >= extent {
+                index + 1
+            } else if let Some(next_larger) = opening.next_larger {
+                next_larger
+            } else {
+                break;
+            };
+        }
+        (f32_max(self.running_position, position), false)
+    }
+
+    /// Record a skipped space that comes after all of the others
+    fn push_skipped(&mut self, range: Line<f32>, item_above: Option<usize>) {
+        self.skipped.push(Opening { range, item_above, next_larger: None });
+        self.relink_skipped();
+    }
+
+    /// Point each skipped space at the next larger one. Must be called whenever `skipped` changes.
+    fn relink_skipped(&mut self) {
+        for index in (0..self.skipped.len()).rev() {
+            let size = self.skipped[index].size();
+            let mut next_larger = self.skipped.get(index + 1).map(|_| index + 1);
+            while let Some(next) = next_larger.filter(|&next| self.skipped[next].size() <= size) {
+                next_larger = self.skipped[next].next_larger;
+            }
+            self.skipped[index].next_larger = next_larger;
+        }
     }
 
     /// Record the skipped space between the track's running position and `position` (if any) when `dense` is on,
@@ -269,8 +310,7 @@ impl TrackState {
     fn place(&mut self, position: f32, new_running_position: f32, item: usize, dense: bool) -> Option<usize> {
         let previous = self.last_item;
         if dense && self.running_position < position {
-            self.skipped
-                .push(Opening { range: Line { start: self.running_position, end: position }, item_above: previous });
+            self.push_skipped(Line { start: self.running_position, end: position }, previous);
         }
         self.running_position = new_running_position;
         self.last_item = Some(item);
@@ -280,15 +320,15 @@ impl TrackState {
     /// Carve the range `start..start + extent` of `item` out of the opening that contains it (skipped space or open end)
     fn occupy(&mut self, start: f32, extent: f32, item: usize) -> OccupyOutcome {
         let end = start + extent;
-        match self.skipped.iter().position(|opening| opening.range.start <= start && end <= opening.range.end) {
-            Some(index) => {
-                let opening = self.skipped[index];
+        let index = self.skipped.partition_point(|opening| opening.range.end < end);
+        match self.skipped.get(index).copied().filter(|opening| opening.range.start <= start) {
+            Some(opening) => {
                 let below_end = (end < opening.range.end).then_some(opening.range.end);
                 if opening.range.start < start {
                     self.skipped[index].range.end = start;
                     if let Some(below_end) = below_end {
                         let range = Line { start: end, end: below_end };
-                        self.skipped.insert(index + 1, Opening { range, item_above: Some(item) });
+                        self.skipped.insert(index + 1, Opening { range, item_above: Some(item), next_larger: None });
                     }
                 } else if below_end.is_some() {
                     self.skipped[index].range.start = end;
@@ -296,14 +336,14 @@ impl TrackState {
                 } else {
                     self.skipped.remove(index);
                 }
+                self.relink_skipped();
                 OccupyOutcome::Skipped { item_above: opening.item_above, below_end }
             }
             None => {
                 let previous = self.last_item;
                 debug_assert!(self.running_position <= start);
                 if self.running_position < start {
-                    let range = Line { start: self.running_position, end: start };
-                    self.skipped.push(Opening { range, item_above: previous });
+                    self.push_skipped(Line { start: self.running_position, end: start }, previous);
                 }
                 self.running_position = end;
                 self.last_item = Some(item);
@@ -313,38 +353,33 @@ impl TrackState {
     }
 }
 
-/// The lowest stacking-axis position of a skipped space, common to tracks `track..=track + remaining`
-/// and within `range`, that is at least `extent` tall. Paths through only the tracks' open ends do not count.
-fn lowest_opening_in_span(
-    tracks: &[TrackState],
-    track: usize,
-    remaining: usize,
-    range: Line<f32>,
-    extent: f32,
-) -> Option<f32> {
-    let mut lowest: Option<f32> = None;
-    for opening in tracks[track].skipped_and_open_end() {
-        let overlap = Line { start: f32_max(range.start, opening.start), end: f32_min(range.end, opening.end) };
-        if overlap.end - overlap.start < extent {
-            continue;
+/// The lowest stacking-axis position, no further than `max_position`, at which an item of size `extent` fits
+/// into an opening of every one of `tracks`. Positions at which every track is at its open end do not count.
+fn lowest_opening_in_span(tracks: &[TrackState], extent: f32, max_position: f32) -> Option<f32> {
+    // Each track moves the position on to the first place the item fits in that track, until all of them agree
+    let mut position = 0.0;
+    loop {
+        let mut next_position = position;
+        let mut in_skipped_space = false;
+        for track in tracks {
+            let (fit_position, is_skipped_space) = track.first_fit(next_position, extent);
+            next_position = fit_position;
+            in_skipped_space |= is_skipped_space;
         }
-        let candidate = if remaining == 0 {
-            if overlap.end == f32::INFINITY {
-                continue;
-            }
-            Some(overlap.start)
-        } else {
-            lowest_opening_in_span(tracks, track + 1, remaining - 1, overlap, extent)
-        };
-        if let Some(position) = candidate {
-            lowest = Some(lowest.map_or(position, |lowest| f32_min(lowest, position)));
+        if next_position > max_position {
+            return None;
         }
+        if next_position == position {
+            return in_skipped_space.then_some(position);
+        }
+        position = next_position;
     }
-    lowest
 }
 
 /// Step 4 of <https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm>: the highest skipped space the item fits into whose tracks have the same total size as its
 /// normal placement, preferring the start-most of those within the tie threshold. Returns the start track and position.
+///
+/// `openings` is scratch space, passed in so that its allocation is reused from one item to the next.
 #[allow(clippy::too_many_arguments)]
 fn find_dense_placement(
     tracks: &[TrackState],
@@ -355,26 +390,27 @@ fn find_dense_placement(
     extent: f32,
     normal_position: f32,
     tie_threshold: f32,
+    openings: &mut Vec<(usize, f32)>,
 ) -> Option<(usize, f32)> {
     let normal_track_size = spanned_track_size(grid_axis_tracks, normal_start, span);
     let candidate_starts = if is_definite { normal_start..=normal_start } else { 0..=tracks.len() - span };
-    let full_range = Line { start: 0.0, end: f32::INFINITY };
-    let opening_at = |start: usize| -> Option<f32> {
+    // Only openings that improve on the normal placement are of interest, so the search stops there
+    openings.clear();
+    openings.extend(candidate_starts.filter_map(|start| {
         if !is_definite && (start..start + span).any(|track| grid_axis_tracks[2 * track + 1].is_collapsed) {
             return None;
         }
         if spanned_track_size(grid_axis_tracks, start, span) != normal_track_size {
             return None;
         }
-        lowest_opening_in_span(tracks, start, span - 1, full_range, extent)
-    };
-    let highest = candidate_starts.clone().filter_map(opening_at).fold(f32::INFINITY, f32_min);
-    candidate_starts.filter_map(|start| opening_at(start).map(|position| (start, position))).find(
-        |&(start, position)| {
-            position <= highest + tie_threshold
-                && (position < normal_position || (position == normal_position && start < normal_start))
-        },
-    )
+        let position = lowest_opening_in_span(&tracks[start..start + span], extent, normal_position)?;
+        Some((start, position))
+    }));
+    let highest = openings.iter().map(|&(_, position)| position).fold(f32::INFINITY, f32_min);
+    openings.iter().copied().find(|&(start, position)| {
+        position <= highest + tie_threshold
+            && (position < normal_position || (position == normal_position && start < normal_start))
+    })
 }
 
 /// An item placed at `position` bounds the stacking-axis alignment container of the item placed before it
@@ -698,11 +734,12 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
 
     // 2. Create the grid items
     // Items with a definite grid-axis position come first so that they alone can be passed to the track sizing
-    // algorithm.
+    // algorithm. They are collected separately and moved to the front once every child has been visited.
     let child_count = tree.child_count(node);
     let mut items: Vec<GridItem> = Vec::with_capacity(child_count);
     let mut placements: Vec<ItemPlacement> = Vec::with_capacity(child_count);
-    let mut definite_count = 0usize;
+    let mut definite_items: Vec<GridItem> = Vec::new();
+    let mut definite_placements: Vec<ItemPlacement> = Vec::new();
     for (index, child_node) in tree.child_ids(node).enumerate() {
         let child_style = tree.get_grid_child_style(child_node);
         if child_style.box_generation_mode() == BoxGenerationMode::None || child_style.position().is_out_of_flow() {
@@ -731,14 +768,16 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             *stacking_self_alignment = AlignSelf::START;
         }
         if grid_axis_placement.is_definite() {
-            items.insert(definite_count, item);
-            placements.insert(definite_count, placement);
-            definite_count += 1;
+            definite_items.push(item);
+            definite_placements.push(placement);
         } else {
             items.push(item);
             placements.push(placement);
         }
     }
+    let definite_count = definite_items.len();
+    items.splice(0..0, definite_items);
+    placements.splice(0..0, definite_placements);
 
     // 3. Estimate grid-axis track counts
     // Definitely placed items and auto-placed items whose span exceeds the current grid size may create implicit
@@ -1003,6 +1042,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     });
     let mut cursor: usize = 0;
     let mut stacking_range_end: f32 = 0.0;
+    let mut dense_openings: Vec<(usize, f32)> = Vec::new();
     let mut lane_placements: Vec<LanePlacement> = Vec::with_capacity(items.len());
     lane_placements.resize(
         items.len(),
@@ -1067,6 +1107,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 extent,
                 position,
                 tie_threshold,
+                &mut dense_openings,
             )
         } else {
             None
