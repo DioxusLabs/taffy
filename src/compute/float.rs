@@ -414,16 +414,16 @@ impl FloatContext {
         let hwm = match clear {
             Clear::Left => {
                 let left_end = self.last_placed_floats[0].end;
-                float_start.max(left_end + 1)
+                float_start.max(left_end)
             }
             Clear::Right => {
                 let right_end = self.last_placed_floats[1].end;
-                float_start.max(right_end + 1)
+                float_start.max(right_end)
             }
             Clear::Both => {
                 let left_end = self.last_placed_floats[0].end;
                 let right_end = self.last_placed_floats[1].end;
-                left_end.max(right_end) + 1
+                left_end.max(right_end)
             }
             Clear::None => float_start,
         };
