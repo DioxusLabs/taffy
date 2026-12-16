@@ -185,6 +185,41 @@ fn max_running_position(tracks: &[TrackState], start: usize, span: usize) -> f32
     tracks[start..start + span].iter().map(|track| track.running_position).fold(0.0, f32_max)
 }
 
+/// Collect into `positions` each start line whose `span` tracks are all uncollapsed, along with the largest
+/// running position among those tracks.
+///
+/// `window` is scratch space: the tracks of the current span that no later track has yet matched or exceeded,
+/// so that the first of them always holds the span's largest running position. This keeps the cost linear in
+/// the number of tracks however wide the span is.
+fn uncollapsed_span_positions(
+    tracks: &[TrackState],
+    grid_axis_tracks: &[GridTrack],
+    span: usize,
+    positions: &mut Vec<(usize, f32)>,
+    window: &mut Vec<usize>,
+) {
+    positions.clear();
+    window.clear();
+    let mut window_start = 0;
+    let mut collapsed_count = 0;
+    for (index, track) in tracks.iter().enumerate() {
+        while window.len() > window_start && tracks[window[window.len() - 1]].running_position <= track.running_position
+        {
+            window.pop();
+        }
+        window.push(index);
+        collapsed_count += grid_axis_tracks[2 * index + 1].is_collapsed as usize;
+        let Some(start) = (index + 1).checked_sub(span) else { continue };
+        if window[window_start] < start {
+            window_start += 1;
+        }
+        if collapsed_count == 0 {
+            positions.push((start, f32_max(0.0, tracks[window[window_start]].running_position)));
+        }
+        collapsed_count -= grid_axis_tracks[2 * start + 1].is_collapsed as usize;
+    }
+}
+
 /// The total base size of the `span` tracks starting at `start` (gutters excluded, the same for every start line)
 fn spanned_track_size(grid_axis_tracks: &[GridTrack], start: usize, span: usize) -> f32 {
     grid_axis_tracks[2 * start + 1..2 * (start + span)].iter().map(|track| track.base_size).sum()
@@ -265,6 +300,9 @@ struct TrackState {
     last_item: Option<usize>,
     /// Bounded skipped spaces, in stacking-axis order (populated only when `dense` packing is on)
     skipped: Vec<Opening>,
+    /// Indexes of the skipped spaces that have no larger one after them, in stacking-axis order. Only these
+    /// can gain a `next_larger` when a space is appended, so appending need not revisit the rest.
+    largest_skipped: Vec<usize>,
 }
 
 impl TrackState {
@@ -292,18 +330,27 @@ impl TrackState {
     /// Record a skipped space that comes after all of the others
     fn push_skipped(&mut self, range: Line<f32>, item_above: Option<usize>) {
         self.skipped.push(Opening { range, item_above, next_larger: None });
-        self.relink_skipped();
+        self.link_skipped(self.skipped.len() - 1);
     }
 
-    /// Point each skipped space at the next larger one. Must be called whenever `skipped` changes.
+    /// Point the skipped spaces before `index` that have no larger one after them at the space at `index`,
+    /// if it is larger than them. All of the spaces before `index` must already be linked to one another.
+    fn link_skipped(&mut self, index: usize) {
+        let size = self.skipped[index].size();
+        self.skipped[index].next_larger = None;
+        while let Some(&smaller) = self.largest_skipped.last().filter(|&&last| self.skipped[last].size() < size) {
+            self.skipped[smaller].next_larger = Some(index);
+            self.largest_skipped.pop();
+        }
+        self.largest_skipped.push(index);
+    }
+
+    /// Point each skipped space at the next larger one. Must be called whenever `skipped` changes other than
+    /// by appending to it.
     fn relink_skipped(&mut self) {
-        for index in (0..self.skipped.len()).rev() {
-            let size = self.skipped[index].size();
-            let mut next_larger = self.skipped.get(index + 1).map(|_| index + 1);
-            while let Some(next) = next_larger.filter(|&next| self.skipped[next].size() <= size) {
-                next_larger = self.skipped[next].next_larger;
-            }
-            self.skipped[index].next_larger = next_larger;
+        self.largest_skipped.clear();
+        for index in 0..self.skipped.len() {
+            self.link_skipped(index);
         }
     }
 
@@ -1343,10 +1390,13 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         running_position: 0.0,
         last_item: None,
         skipped: Vec::new(),
+        largest_skipped: Vec::new(),
     });
     let mut cursor: usize = 0;
     let mut stacking_range_end: f32 = 0.0;
     let mut dense_openings: Vec<(usize, f32)> = Vec::new();
+    let mut span_positions: Vec<(usize, f32)> = Vec::new();
+    let mut span_window: Vec<usize> = Vec::new();
     let mut lane_placements: Vec<LanePlacement> = Vec::with_capacity(items.len());
     lane_placements.resize(
         items.len(),
@@ -1366,16 +1416,12 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             // Candidate start lines are those within the tie threshold of the lowest running position
             // whose tracks are not collapsed; the first candidate at or after the cursor wins,
             // otherwise the first candidate.
-            let last_start = track_count - span;
-            let is_uncollapsed =
-                |start: usize| (start..start + span).all(|track| !grid_axis_tracks[2 * track + 1].is_collapsed);
-            let lowest = (0..=last_start)
-                .filter(|&start| is_uncollapsed(start))
-                .map(|start| max_running_position(&track_states, start, span))
-                .fold(f32::INFINITY, f32_min);
-            let mut candidates = (0..=last_start).filter(|&start| {
-                is_uncollapsed(start) && max_running_position(&track_states, start, span) <= lowest + tie_threshold
-            });
+            uncollapsed_span_positions(&track_states, &grid_axis_tracks, span, &mut span_positions, &mut span_window);
+            let lowest = span_positions.iter().map(|&(_, position)| position).fold(f32::INFINITY, f32_min);
+            let mut candidates = span_positions
+                .iter()
+                .filter(|&&(_, position)| position <= lowest + tie_threshold)
+                .map(|&(start, _)| start);
             let first_candidate = candidates.next().unwrap_or(0);
             let start = if first_candidate >= cursor {
                 first_candidate

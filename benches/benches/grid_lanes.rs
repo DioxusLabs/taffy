@@ -111,5 +111,93 @@ fn taffy_benchmarks(c: &mut Criterion) {
     }
 }
 
-criterion_group!(name = benches; config = taffy_benchmarks::criterion_config(); targets = taffy_benchmarks);
+/// Two tracks in which items with a definite start line alternate with items spanning both tracks, so that every
+/// pair of items leaves another skipped space behind in the second track for dense packing to keep track of
+fn build_skipped_spaces(item_count: usize) -> (TaffyTree, NodeId) {
+    let mut taffy = TaffyTree::new();
+    let children: Vec<_> = (0..item_count)
+        .map(|index| {
+            let grid_column = if index % 2 == 0 { line(1) } else { Line { start: auto(), end: span(2) } };
+            taffy
+                .new_leaf(Style {
+                    size: Size { width: auto(), height: length(40.0) },
+                    grid_column,
+                    ..Default::default()
+                })
+                .unwrap()
+        })
+        .collect();
+    let style = Style {
+        display: Display::GridLanes,
+        size: Size { width: length(CONTAINER_WIDTH), height: auto() },
+        grid_template_columns: vec![fr(1.0), fr(1.0)],
+        grid_auto_flow: GridAutoFlow::RowDense,
+        ..Default::default()
+    };
+    let root = taffy.new_with_children(style, &children).unwrap();
+    (taffy, root)
+}
+
+/// Many tracks with every item auto-placed across half of them
+fn build_wide_spans(track_count: usize, item_count: usize) -> (TaffyTree, NodeId) {
+    let mut taffy = TaffyTree::new();
+    let mut rng = ChaCha8Rng::seed_from_u64(STANDARD_RNG_SEED);
+    let children: Vec<_> = (0..item_count)
+        .map(|_| {
+            taffy
+                .new_leaf(Style {
+                    size: Size { width: auto(), height: length(rng.random_range(40.0..400.0f32).round()) },
+                    grid_column: Line { start: auto(), end: span((track_count / 2) as u16) },
+                    ..Default::default()
+                })
+                .unwrap()
+        })
+        .collect();
+    let style = Style {
+        display: Display::GridLanes,
+        size: Size { width: length(CONTAINER_WIDTH), height: auto() },
+        grid_template_columns: vec![fr(1.0); track_count],
+        ..Default::default()
+    };
+    let root = taffy.new_with_children(style, &children).unwrap();
+    (taffy, root)
+}
+
+fn placement_benchmarks(c: &mut Criterion) {
+    let mut group = benchmark_group(c, "grid_lanes/skipped_spaces");
+    for item_count in [4_000usize, 16_000] {
+        let mut tree = None;
+        group.bench_with_input(BenchmarkId::new("2 tracks", item_count), &item_count, |b, &item_count| {
+            bench_layout(
+                b,
+                &mut tree,
+                || TaffyLayoutTree::new(build_skipped_spaces(item_count)),
+                |tree| tree.mark_all_dirty(),
+                |tree| tree.tree.compute_layout(tree.root, Size::MAX_CONTENT).unwrap(),
+            )
+        });
+    }
+    group.finish();
+
+    let mut group = benchmark_group(c, "grid_lanes/wide_spans");
+    for track_count in [128usize, 512] {
+        let mut tree = None;
+        group.bench_with_input(
+            BenchmarkId::new(format!("{track_count} tracks"), 500),
+            &track_count,
+            |b, &track_count| {
+                bench_layout(
+                    b,
+                    &mut tree,
+                    || TaffyLayoutTree::new(build_wide_spans(track_count, 500)),
+                    |tree| tree.mark_all_dirty(),
+                    |tree| tree.tree.compute_layout(tree.root, Size::MAX_CONTENT).unwrap(),
+                )
+            },
+        );
+    }
+    group.finish();
+}
+
+criterion_group!(name = benches; config = taffy_benchmarks::criterion_config(); targets = taffy_benchmarks, placement_benchmarks);
 criterion_main!(benches);
