@@ -1047,12 +1047,12 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         let mut grid_area_size = inner_node_size;
         grid_area_size.set(grid_axis, Some(spanned_track_size(&grid_axis_tracks, start_track, span)));
         let margins = item.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-        let outer_size = f32_max(
-            0.0,
-            item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
-                + margins.get(stacking_axis),
-        );
-        let extent = outer_size + stacking_gap;
+        let margin_box_size = item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
+            + margins.get(stacking_axis);
+        let outer_size = f32_max(0.0, margin_box_size);
+        // A negative margin box eats into the gap that follows it, as in Chrome. (The spec floors the outer
+        // size at zero before adding the gap.)
+        let extent = f32_max(0.0, margin_box_size + stacking_gap);
 
         // Dense packing backfills a skipped space of the same track size instead, leaving the cursor as it
         // was while updating any open-end track's running position (step 4 of
