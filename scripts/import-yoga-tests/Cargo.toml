@@ -5,4 +5,4 @@ authors = ["Nico Burns"]
 edition = "2024"
 
 [dependencies]
-walkdir = "2.3.3"
+walkdir = "3.1.1"
