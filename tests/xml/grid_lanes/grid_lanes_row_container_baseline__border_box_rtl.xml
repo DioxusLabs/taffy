@@ -1,0 +1,35 @@
+<test name="grid_lanes_row_container_baseline__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="rtl" position="absolute" align-items="baseline" width="200px" height="120px">
+      <div display="grid-lanes" direction="rtl" position="relative" grid-lanes-direction="row" fit-tolerance="10px" grid-template-rows="60px 60px">
+        <div display="grid" direction="rtl" position="relative" align-self="baseline" width="30px" padding-top="40px">
+          <div direction="rtl" position="relative" height="10px"/>
+        </div>
+        <div display="grid" direction="rtl" position="relative" width="30px" padding-top="15px">
+          <div direction="rtl" position="relative" height="10px"/>
+        </div>
+        <div display="grid" direction="rtl" position="relative" align-self="baseline" width="30px" padding-top="25px">
+          <div direction="rtl" position="relative" height="10px"/>
+        </div>
+      </div>
+      <div direction="rtl" position="relative" width="10px" height="10px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="120">
+      <node x="140" y="0" width="60" height="120">
+        <node x="30" y="0" width="30" height="50" resolved-rows="10px" resolved-columns="30px">
+          <node x="0" y="40" width="30" height="10"/>
+        </node>
+        <node x="30" y="60" width="30" height="60" resolved-rows="45px" resolved-columns="30px">
+          <node x="0" y="15" width="30" height="10"/>
+        </node>
+        <node x="0" y="15" width="30" height="35" resolved-rows="10px" resolved-columns="30px">
+          <node x="0" y="25" width="30" height="10"/>
+        </node>
+      </node>
+      <node x="130" y="40" width="10" height="10"/>
+    </node>
+  </expectations>
+</test>

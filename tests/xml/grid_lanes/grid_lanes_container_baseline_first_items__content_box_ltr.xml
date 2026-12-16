@@ -1,0 +1,41 @@
+<test name="grid_lanes_container_baseline_first_items__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" box-sizing="content-box" direction="ltr" position="absolute" align-items="baseline" width="200px" height="120px">
+      <div display="grid-lanes" box-sizing="content-box" direction="ltr" position="relative" fit-tolerance="10px" grid-template-columns="40px 40px 40px">
+        <div display="grid" box-sizing="content-box" direction="ltr" position="relative" padding-top="30px">
+          <div box-sizing="content-box" direction="ltr" position="relative" height="10px"/>
+        </div>
+        <div display="grid" box-sizing="content-box" direction="ltr" position="relative" padding-top="5px">
+          <div box-sizing="content-box" direction="ltr" position="relative" height="20px"/>
+        </div>
+        <div display="grid" box-sizing="content-box" direction="ltr" position="relative" padding-top="15px">
+          <div box-sizing="content-box" direction="ltr" position="relative" height="20px"/>
+        </div>
+        <div display="grid" box-sizing="content-box" direction="ltr" position="relative">
+          <div box-sizing="content-box" direction="ltr" position="relative" height="10px"/>
+        </div>
+      </div>
+      <div box-sizing="content-box" direction="ltr" position="relative" width="10px" height="10px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="120">
+      <node x="0" y="0" width="120" height="40">
+        <node x="0" y="0" width="40" height="40" resolved-rows="10px" resolved-columns="40px">
+          <node x="0" y="30" width="40" height="10"/>
+        </node>
+        <node x="40" y="0" width="40" height="25" resolved-rows="20px" resolved-columns="40px">
+          <node x="0" y="5" width="40" height="20"/>
+        </node>
+        <node x="80" y="0" width="40" height="35" resolved-rows="20px" resolved-columns="40px">
+          <node x="0" y="15" width="40" height="20"/>
+        </node>
+        <node x="40" y="25" width="40" height="10" resolved-rows="10px" resolved-columns="40px">
+          <node x="0" y="0" width="40" height="10"/>
+        </node>
+      </node>
+      <node x="120" y="15" width="10" height="10"/>
+    </node>
+  </expectations>
+</test>

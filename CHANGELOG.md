@@ -11,6 +11,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Auto-placed items contribute to intrinsically sized grid-axis tracks.
 - `dense` packing (`grid-auto-flow: dense`) backfills skipped spaces.
 - Stacking-axis content distribution and self-alignment.
+- Baseline alignment of items in the grid axis, and a container first baseline taken from the items placed first in each track.
 - Absolutely positioned children.
 - `DetailedLayoutInfo::GridLanes` (`DetailedGridLanesInfo`) for grid lanes containers.
 

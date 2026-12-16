@@ -4,7 +4,7 @@
 //! "stacking axis") by placing each one into the shortest run of tracks it can span.
 //! Shares the explicit-grid, track-sizing and item-positioning machinery of [`super::compute_grid_layout`].
 //!
-//! Current limitation: no stacking-axis baselines.
+//! Current limitation: only first baselines are supported.
 use super::alignment::{align_and_position_item, align_tracks};
 use super::explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis, initialize_grid_tracks};
 use super::placement::ItemPlacement;
@@ -15,6 +15,7 @@ use super::types::{GridAreasMap, GridItem, GridTrack, NamedLineResolver, OriginZ
 use super::{
     DetailedGridTracksInfo, GridContainerConstants, GridLineNames, MAX_GRID_TRACKS, compute_container_constants,
 };
+use crate::compute::common::alignment::child_first_baseline;
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
@@ -27,8 +28,8 @@ use crate::tree::{
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{
-    AlignContentKeyword, AlignmentSafety, BoxGenerationMode, BoxSizing, CheapCloneStr, CoreStyle, Direction,
-    GridAreaAxis, GridContainerStyle, GridItemStyle, GridPlacement, LayoutGridContainer, LengthPercentage,
+    AlignContentKeyword, AlignItemsKeyword, AlignmentSafety, BoxGenerationMode, BoxSizing, CheapCloneStr, CoreStyle,
+    Direction, GridAreaAxis, GridContainerStyle, GridItemStyle, GridPlacement, LayoutGridContainer, LengthPercentage,
     MaxTrackSizingFunction, MinTrackSizingFunction, Overflow, RequestedAxis, style_helpers::*,
 };
 
@@ -424,6 +425,64 @@ fn close_alignment_space(
         let previous = &mut lane_placements[previous];
         let space = position - stacking_gap - (previous.position + previous.outer_size);
         previous.alignment_space = f32_min(previous.alignment_space, space);
+    }
+}
+
+/// Measure the first baseline of each item that is baseline-aligned in the block axis, as the distance from the
+/// top of its margin box. Items without a baseline use their bottom border edge.
+fn measure_margin_box_baselines(
+    tree: &mut impl LayoutGridContainer,
+    items: &[GridItem],
+    inner_node_size: Size<Option<f32>>,
+) -> Vec<Option<f32>> {
+    let mut baselines = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        baselines.push(item.participates_in_baseline_alignment().then(|| {
+            let output = tree.perform_child_layout(
+                item.node,
+                Size::NONE,
+                inner_node_size,
+                Size::MAX_CONTENT,
+                SizingMode::InherentSize,
+                Line::FALSE,
+            );
+            let height = output.size.height;
+            child_first_baseline(output.baselines.first, height, item.overflow.y).unwrap_or(height)
+                + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis))
+        }));
+    }
+    baselines
+}
+
+/// Shim the baseline-aligned items so that the baselines of those starting in the same track line up.
+/// `start_track` returns `None` for an item that has not been placed yet: track sizing assumes such items
+/// are in every track, so they share a baseline with each other and with the items of every track.
+fn shim_baseline_aligned_items(
+    items: &mut [GridItem],
+    margin_box_baselines: &[Option<f32>],
+    track_count: usize,
+    start_track: impl Fn(&GridItem, usize) -> Option<usize>,
+) {
+    let mut unplaced_baseline = f32::NEG_INFINITY;
+    let mut track_baselines: Vec<f32> = Vec::with_capacity(track_count);
+    track_baselines.resize(track_count, f32::NEG_INFINITY);
+    for (index, baseline) in margin_box_baselines.iter().enumerate() {
+        let Some(baseline) = *baseline else { continue };
+        let group_baseline = match start_track(&items[index], index) {
+            Some(track) => &mut track_baselines[track],
+            None => &mut unplaced_baseline,
+        };
+        *group_baseline = f32_max(*group_baseline, baseline);
+    }
+    for (index, baseline) in margin_box_baselines.iter().enumerate() {
+        let Some(baseline) = *baseline else { continue };
+        let item = &mut items[index];
+        let group_baseline = match start_track(item, index) {
+            Some(track) => f32_max(track_baselines[track], unplaced_baseline),
+            None => unplaced_baseline,
+        };
+        item.baseline_shim = group_baseline - baseline;
+        item.known_dimensions_cache = None;
     }
 }
 
@@ -877,6 +936,22 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     }
     drop(placements);
 
+    // Baseline alignment works in the grid axis as it does in a grid
+    // (https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment), and Taffy only has horizontal
+    // baselines. The shims go in before track sizing so that the tracks grow to fit the aligned items.
+    let mut margin_box_baselines: Vec<Option<f32>> = Vec::new();
+    if grid_axis == AbstractAxis::Block
+        && items.iter().any(|item| item.align_self.keyword == AlignItemsKeyword::Baseline)
+    {
+        // Whether an item participates depends on whether it crosses an intrinsic or flexible track
+        resolve_item_track_indexes(&mut items, col_counts, row_counts);
+        determine_if_item_crosses_flexible_or_intrinsic_tracks(&mut items, &stacking_axis_tracks, &grid_axis_tracks);
+        margin_box_baselines = measure_margin_box_baselines(tree, &items, inner_node_size);
+        shim_baseline_aligned_items(&mut items, &margin_box_baselines, track_count, |item, index| {
+            (index < definite_count).then_some((item.row_indexes.start / 2) as usize)
+        });
+    }
+
     // Auto-placed items are assumed to be placed at every possible start line for track sizing
     // (https://drafts.csswg.org/css-grid-3/#track-sizing). Rather than copying every item, one virtual item per
     // span group stands in for the group at each start line
@@ -1171,6 +1246,12 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         lane.alignment_space =
             f32_min(lane.alignment_space, stacking_axis_content_box - (lane.position + lane.outer_size));
     }
+    // Now that every item has a track, its baseline is shared with the items of that track only
+    if !margin_box_baselines.is_empty() {
+        shim_baseline_aligned_items(&mut items, &margin_box_baselines, track_count, |_, index| {
+            Some(lane_placements[index].start_track)
+        });
+    }
     // Content distribution moves the stacking range as a whole
     // (https://drafts.csswg.org/css-grid-3/#stacking-content-alignment)
     let stacking_free_space = stacking_axis_content_box - stacking_range_end;
@@ -1314,7 +1395,6 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             item_overflow_rect = item_overflow_rect.union(overflow_contribution);
         }
     }
-    drop(lane_placements);
 
     // 9. Build detailed grid lanes info and collect hidden and absolutely positioned children
     let (tracks, areas) = match grid_axis {
@@ -1474,14 +1554,43 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     #[cfg(not(feature = "content_size"))]
     let scrollable_overflow_rect = crate::tree::ScrollableOverflow::ZERO;
 
-    // The container's baseline is the first item's (in document order) baseline, or its bottom edge
-    let container_baseline = if contain.suppresses_baseline() {
+    // https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment
+    let container_baseline = if contain.suppresses_baseline() || items.is_empty() {
         None
+    } else if grid_axis == AbstractAxis::Block {
+        // As for a grid: a baseline-aligned item of the first occupied row, or else that row's first item
+        let first_row = items.iter().map(|item| item.row_indexes.start).min().unwrap();
+        let mut first_row_items =
+            document_order.iter().map(|&index| &items[index]).filter(|item| item.row_indexes.start == first_row);
+        let first_item = first_row_items.next().unwrap();
+        let item = if first_item.participates_in_baseline_alignment() {
+            first_item
+        } else {
+            first_row_items.find(|item| item.participates_in_baseline_alignment()).unwrap_or(first_item)
+        };
+        Some(item.y_position + item.baseline.unwrap_or(item.height))
     } else {
-        document_order.first().map(|&i| {
-            let item = &items[i];
-            item.y_position + item.baseline.unwrap_or(item.height)
-        })
+        // The highest baseline among the items placed first in each track. Only if none of those items has
+        // a baseline is one synthesized from their bottom edges.
+        let mut first_items: Vec<Option<usize>> = Vec::with_capacity(track_count);
+        first_items.resize(track_count, None);
+        for &index in document_order.iter() {
+            let lane = &lane_placements[index];
+            for first_item in &mut first_items[lane.start_track..lane.start_track + lane.span] {
+                if first_item.is_none_or(|first| lane.position < lane_placements[first].position) {
+                    *first_item = Some(index);
+                }
+            }
+        }
+        let mut baseline = f32::INFINITY;
+        let mut synthesized_baseline = f32::INFINITY;
+        for item in first_items.into_iter().flatten().map(|index| &items[index]) {
+            match item.baseline {
+                Some(item_baseline) => baseline = f32_min(baseline, item.y_position + item_baseline),
+                None => synthesized_baseline = f32_min(synthesized_baseline, item.y_position + item.height),
+            }
+        }
+        Some(if baseline.is_finite() { baseline } else { synthesized_baseline })
     };
 
     let mut output = LayoutOutput::from_sizes_and_baselines(
