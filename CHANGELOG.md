@@ -6,7 +6,7 @@
 
 - CSS parser: `GridTemplateAreas` now implements `FromStr`, parsing the value of the `grid-template-areas` property (requires the `parse` feature).
 
-### Grid Lanes (#1270, #1474, #1272, #1274, #1275)
+### Grid Lanes (#1270, #1474, #1272, #1274, #1275, #1276)
 
 Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) (`display: grid-lanes`) behind the new `grid_lanes` feature.
 
@@ -15,6 +15,10 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 - Auto-placed items contribute to intrinsically sized grid-axis tracks.
 - `dense` packing (`grid-auto-flow: dense`) backfills skipped spaces.
 - Stacking-axis content distribution and self-alignment.
+- Baseline alignment of items in the grid axis, and a container first baseline taken from the items placed first in each track.
+- Absolutely positioned children.
+- Intrinsically sized tracks (`auto`, `min-content`, `max-content`, `fit-content()` and `minmax()` of those) in `repeat(auto-fill | auto-fit, ...)`.
+- `DetailedLayoutInfo::GridLanes` (`DetailedGridLanesInfo`) for grid lanes containers.
 
 ### Fixed
 
@@ -71,6 +75,11 @@ Most users will never need to interact this directly, but it affects consumers w
 - Block/float: make a box that establishes a block formatting context avoid floats beside its whole laid-out height, not just its top edge, narrowing it or moving it down to the next slot that fits (#1385, #1396).
 - Block/float: move an `auto`-width box that establishes a block formatting context below a float when its padding and border don't fit beside it (#1417).
 - Block/float: make zero-height floats affect content and block formatting context roots that cross them, not just `clear` and later floats (#1387).
+- Block/float: place a float with `clear` directly below the float it clears, rather than one float segment lower (#1492).
+- Block/float: place a block formatting context root with `clear` directly below the float it clears, rather than one float segment lower (#1494).
+- Block/float: make block-level replaced elements avoid floats, like tables and boxes that establish a block formatting context (#1495).
+- Block/float: don't make boxes avoid floats whose margin box has zero or negative width (#1496).
+- Block/float: don't let a negative margin on the side opposite a float widen a block formatting context root beside that float; it moves below the float if it no longer fits (#1497).
 - Block: don't add the margins of leading children that collapse through a block to its height when it has a bottom but no top padding or border (#1397).
 - Block: resolve percentage `width` and `max-width` against zero in the min-content contribution of compressible replaced children, so shrink-to-fit blocks holding a `width: 100%` image no longer grow to the image's natural width (#1401).
 - Flexbox: fall back to `flex-start` rather than `start` when overflowing lines or items are aligned with `align-content: stretch`/`normal` or `justify-content: stretch`, fixing `wrap-reverse` and reversed directions (#1363).

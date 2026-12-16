@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A large negative margin on the side opposite the float makes an auto-width BFC root too wide to fit beside
+    the float, so it moves below it. Reduced from WPT css/CSS2/floats/floats-wrap-bfc-with-margin-001.html
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; width: 100px;">
+  <div style="display: block; float: left; width: 50px; height: 30px;"></div>
+  <div style="display: flow-root; height: 20px; margin-right: -60px;"></div>
+  <div style="display: block; float: right; width: 50px; height: 30px;"></div>
+  <div style="display: flow-root; height: 20px; margin-left: -60px;"></div>
+</div>
+
+</body>
+</html>

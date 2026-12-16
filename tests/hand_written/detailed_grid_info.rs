@@ -2,6 +2,8 @@
 //! per-track positions, per-line names, and resolved track list serialization.
 #[cfg(all(feature = "detailed_layout_info", feature = "grid"))]
 mod detailed_grid_info {
+    #[cfg(feature = "grid_lanes")]
+    use taffy::geometry::AbsoluteAxis;
     use taffy::prelude::*;
     use taffy::style::{GridTemplateArea, GridTemplateAreas, GridTemplateComponent, GridTemplateRepetition};
     use taffy::tree::DetailedLayoutInfo;
@@ -427,5 +429,149 @@ mod detailed_grid_info {
         tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
         assert_eq!(tree.layout(auto_item).unwrap().order, 0);
         assert_eq!(tree.layout(definite_item).unwrap().order, 1);
+    }
+
+    /// Lay out a grid lanes container holding a single 100px wide item that spans two columns,
+    /// and return its resolved columns
+    #[cfg(feature = "grid_lanes")]
+    fn intrinsic_auto_repeat_columns(width: f32, grid_template_columns: Vec<GridTemplateComponent<String>>) -> String {
+        let mut tree = new_test_tree();
+        let item = tree
+            .new_leaf(Style {
+                grid_column: Line { start: span(2), end: auto() },
+                size: Size { width: length(100.0), height: length(20.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(width), height: auto() },
+                    grid_template_columns,
+                    ..Default::default()
+                },
+                &[item],
+            )
+            .unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        let DetailedLayoutInfo::GridLanes(info) = tree.detailed_layout_info(root) else {
+            panic!("expected detailed grid lanes info");
+        };
+        info.grid_template_columns(1.0)
+    }
+
+    /// Each track of an intrinsic auto-repeat gets its own hypothetical size, even when another track of the
+    /// repeat has the same sizing function. Here the item only makes the first track of the repeat 90px wide
+    /// (when it also spans the 10px track), so two repetitions of 90px + 50px fit.
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_auto_repeat_sizes_tracks_per_repeat_index() {
+        use RepetitionCount::AutoFill;
+        let columns = intrinsic_auto_repeat_columns(300.0, vec![length(10.0), repeat(AutoFill, vec![auto(), auto()])]);
+        assert_eq!(columns.split(' ').count(), 5, "{columns}");
+    }
+
+    /// The last track of the hypothetical track listing counts towards the size of its track of the repeat.
+    /// Here it is the only one that the item makes 90px wide (when it also spans the 10px track), so only
+    /// one repetition of 50px + 90px fits.
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_auto_repeat_includes_last_hypothetical_track() {
+        use RepetitionCount::AutoFill;
+        let columns = intrinsic_auto_repeat_columns(
+            260.0,
+            vec![repeat(AutoFill, vec![min_content(), max_content()]), length(10.0)],
+        );
+        assert_eq!(columns.split(' ').count(), 3, "{columns}");
+    }
+
+    /// `DetailedLayoutInfo::GridLanes` exposes tracks only in the grid axis
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_info_exposes_only_grid_axis_tracks() {
+        let mut tree = new_test_tree();
+        let item = tree
+            .new_leaf(Style { size: Size { width: length(20.0), height: length(30.0) }, ..Default::default() })
+            .unwrap();
+        let column_root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(100.0), height: length(200.0) },
+                    grid_template_columns: vec![length(40.0), length(40.0)],
+                    ..Default::default()
+                },
+                &[item],
+            )
+            .unwrap();
+        tree.compute_layout(column_root, Size::MAX_CONTENT).unwrap();
+        let DetailedLayoutInfo::GridLanes(info) = tree.detailed_layout_info(column_root) else {
+            panic!("expected detailed grid lanes info");
+        };
+        assert_eq!(info.grid_axis, AbsoluteAxis::Horizontal);
+        assert!(info.rows().is_none());
+        assert!(info.columns().is_some());
+        assert_eq!(info.grid_template_columns(1.0), "40px 40px");
+        assert_eq!(info.grid_template_rows(1.0), "none");
+
+        let row_item = tree
+            .new_leaf(Style { size: Size { width: length(30.0), height: length(20.0) }, ..Default::default() })
+            .unwrap();
+        let row_root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    grid_lanes_direction: GridLanesDirection::Row,
+                    size: Size { width: length(200.0), height: length(100.0) },
+                    grid_template_rows: vec![length(40.0), length(40.0)],
+                    ..Default::default()
+                },
+                &[row_item],
+            )
+            .unwrap();
+        tree.compute_layout(row_root, Size::MAX_CONTENT).unwrap();
+        let DetailedLayoutInfo::GridLanes(info) = tree.detailed_layout_info(row_root) else {
+            panic!("expected detailed grid lanes info");
+        };
+        assert_eq!(info.grid_axis, AbsoluteAxis::Vertical);
+        assert!(info.rows().is_some());
+        assert!(info.columns().is_none());
+        assert_eq!(info.grid_template_rows(1.0), "40px 40px");
+        assert_eq!(info.grid_template_columns(1.0), "none");
+    }
+
+    /// `DetailedGridLanesInfo::items` are in document order, not the internal definite-first order
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_info_items_preserve_document_order() {
+        let mut tree = new_test_tree();
+        let auto_item =
+            tree.new_leaf(Style { size: Size { width: auto(), height: length(20.0) }, ..Default::default() }).unwrap();
+        let definite_item = tree
+            .new_leaf(Style {
+                grid_column: Line { start: line(2), end: line(3) },
+                size: Size { width: auto(), height: length(20.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let root = tree
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(100.0), height: auto() },
+                    grid_template_columns: vec![length(50.0), length(50.0)],
+                    ..Default::default()
+                },
+                &[auto_item, definite_item],
+            )
+            .unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        let DetailedLayoutInfo::GridLanes(info) = tree.detailed_layout_info(root) else {
+            panic!("expected detailed grid lanes info");
+        };
+        assert_eq!(info.items.len(), 2);
+        assert_eq!((info.items[0].start, info.items[0].end), (1, 2));
+        assert_eq!((info.items[1].start, info.items[1].end), (2, 3));
     }
 }

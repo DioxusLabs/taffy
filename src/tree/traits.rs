@@ -141,6 +141,8 @@ use crate::{BlockContainerStyle, BlockContext, BlockItemStyle};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
+#[cfg(feature = "grid_lanes")]
+use crate::compute::grid::DetailedGridLanesInfo;
 
 /// Taffy's abstraction for downward tree traversal.
 ///
@@ -351,6 +353,20 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     /// the computed size of each grid track and the computed placement of each grid item.
     fn set_detailed_grid_info(&mut self, _node_id: NodeId, _detailed_grid_info: DetailedGridInfo<Self::CustomIdent>) {
         debug_log!("LayoutGridContainer::set_detailed_grid_info called");
+    }
+
+    /// Set the node's detailed grid lanes information
+    ///
+    /// Implementing this method is optional. Doing so allows you to access details about the grid lanes
+    /// container such as the computed size of each grid-axis track and the computed lane placement of each item,
+    /// and enables grid-area resolution for absolutely positioned children.
+    #[cfg(feature = "grid_lanes")]
+    fn set_detailed_grid_lanes_info(
+        &mut self,
+        _node_id: NodeId,
+        _detailed_grid_lanes_info: DetailedGridLanesInfo<Self::CustomIdent>,
+    ) {
+        debug_log!("LayoutGridContainer::set_detailed_grid_lanes_info called");
     }
 }
 

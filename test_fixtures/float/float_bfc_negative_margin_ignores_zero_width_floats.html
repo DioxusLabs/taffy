@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A zero-width first float does not make a block formatting context root with negative margins avoid it.
+    Reduced from WPT css/CSS2/floats/zero-width-floats.html
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; width: 200px; padding-left: 50px; padding-right: 50px;">
+  <div style="display: block; float: left; width: 0px; height: 50px;"></div>
+  <div style="display: block; float: right; clear: left; width: 0px; height: 150px;"></div>
+  <div style="display: flow-root; margin: 0px -50px; height: 100px;"></div>
+</div>
+
+</body>
+</html>

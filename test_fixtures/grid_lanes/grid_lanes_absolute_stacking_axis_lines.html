@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: stacking-axis lines on absolutely positioned children resolve to the padding box
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 110px; height: 200px; display: grid-lanes; position: relative; padding: 10px; border: 5px solid black; grid-template-columns: [a-start] 40px [a-end b-start] 40px [b-end];">
+  <div style="height: 30px;"></div>
+  <div style="position: absolute; inset: 0; grid-row: 2 / 3; grid-column: 1 / 2;"></div>
+  <div style="position: absolute; inset: 0; grid-row: 2; grid-column: 2 / 3;"></div>
+  <div style="position: absolute; inset: 0; grid-row: 1 / 1; grid-column: 1 / 2;"></div>
+  <div style="position: absolute; inset: 0; grid-row: b; grid-column: b;"></div>
+  <div style="position: absolute; grid-row: 2; grid-column: 2 / 3; width: 20px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

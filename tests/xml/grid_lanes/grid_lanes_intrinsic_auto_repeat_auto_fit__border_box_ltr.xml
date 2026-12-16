@@ -1,0 +1,15 @@
+<test name="grid_lanes_intrinsic_auto_repeat_auto_fit__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" width="300px" fit-tolerance="0px" grid-template-columns="repeat(auto-fit, auto)">
+      <div direction="ltr" position="relative" width="50px" height="20px"/>
+      <div direction="ltr" position="relative" width="50px" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="20">
+      <node x="0" y="0" width="50" height="20"/>
+      <node x="150" y="0" width="50" height="20"/>
+    </node>
+  </expectations>
+</test>

@@ -1,0 +1,23 @@
+<test name="grid_lanes_absolute_stacking_axis_lines__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="ltr" position="relative" width="110px" height="200px" padding-top="10px" padding-left="10px" padding-bottom="10px" padding-right="10px" border-top="5px" border-left="5px" border-bottom="5px" border-right="5px" fit-tolerance="10px" grid-template-columns="[a-start] 40px [a-end b-start] 40px [b-end]">
+      <div box-sizing="content-box" direction="ltr" position="relative" height="30px"/>
+      <div box-sizing="content-box" direction="ltr" position="absolute" top="0px" left="0px" bottom="0px" right="0px" grid-row-start="2" grid-row-end="3" grid-column-start="1" grid-column-end="2"/>
+      <div box-sizing="content-box" direction="ltr" position="absolute" top="0px" left="0px" bottom="0px" right="0px" grid-row-start="2" grid-column-start="2" grid-column-end="3"/>
+      <div box-sizing="content-box" direction="ltr" position="absolute" top="0px" left="0px" bottom="0px" right="0px" grid-row-start="1" grid-row-end="1" grid-column-start="1" grid-column-end="2"/>
+      <div box-sizing="content-box" direction="ltr" position="absolute" top="0px" left="0px" bottom="0px" right="0px" grid-row-start="b" grid-row-end="b" grid-column-start="b" grid-column-end="b"/>
+      <div box-sizing="content-box" direction="ltr" position="absolute" width="20px" height="20px" grid-row-start="2" grid-column-start="2" grid-column-end="3"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="140" height="230">
+      <node x="15" y="15" width="40" height="30"/>
+      <node x="15" y="5" width="40" height="220"/>
+      <node x="55" y="5" width="40" height="220"/>
+      <node x="15" y="5" width="40" height="220"/>
+      <node x="55" y="5" width="40" height="220"/>
+      <node x="55" y="5" width="20" height="20"/>
+    </node>
+  </expectations>
+</test>
