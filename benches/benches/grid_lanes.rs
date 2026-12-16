@@ -138,6 +138,37 @@ fn build_skipped_spaces(item_count: usize) -> (TaffyTree, NodeId) {
     (taffy, root)
 }
 
+/// Four tracks whose middle two collect skipped spaces that never line up with one another, followed by items
+/// spanning those two tracks, which dense packing tries (and fails) to backfill into the skipped spaces
+fn build_misaligned_skipped_spaces(item_count: usize) -> (TaffyTree, NodeId) {
+    let mut taffy = TaffyTree::new();
+    let single = |start: i16| Line { start: line(start), end: auto() };
+    let double = |start: i16| Line { start: line(start), end: span(2) };
+    // Each round leaves a skipped space behind in the second track, and then one further down in the third
+    let round = [single(1), double(1), double(3), single(4), double(3), double(1)];
+    let children: Vec<_> = (0..item_count)
+        .map(|index| {
+            let grid_column = if index < item_count / 2 { round[index % round.len()].clone() } else { double(2) };
+            taffy
+                .new_leaf(Style {
+                    size: Size { width: auto(), height: length(10.0) },
+                    grid_column,
+                    ..Default::default()
+                })
+                .unwrap()
+        })
+        .collect();
+    let style = Style {
+        display: Display::GridLanes,
+        size: Size { width: length(CONTAINER_WIDTH), height: auto() },
+        grid_template_columns: vec![fr(1.0); 4],
+        grid_auto_flow: GridAutoFlow::RowDense,
+        ..Default::default()
+    };
+    let root = taffy.new_with_children(style, &children).unwrap();
+    (taffy, root)
+}
+
 /// Many tracks with every item auto-placed across half of them
 fn build_wide_spans(track_count: usize, item_count: usize) -> (TaffyTree, NodeId) {
     let mut taffy = TaffyTree::new();
@@ -172,6 +203,21 @@ fn placement_benchmarks(c: &mut Criterion) {
                 b,
                 &mut tree,
                 || TaffyLayoutTree::new(build_skipped_spaces(item_count)),
+                |tree| tree.mark_all_dirty(),
+                |tree| tree.tree.compute_layout(tree.root, Size::MAX_CONTENT).unwrap(),
+            )
+        });
+    }
+    group.finish();
+
+    let mut group = benchmark_group(c, "grid_lanes/misaligned_skipped_spaces");
+    for item_count in [4_000usize, 16_000] {
+        let mut tree = None;
+        group.bench_with_input(BenchmarkId::new("4 tracks", item_count), &item_count, |b, &item_count| {
+            bench_layout(
+                b,
+                &mut tree,
+                || TaffyLayoutTree::new(build_misaligned_skipped_spaces(item_count)),
                 |tree| tree.mark_all_dirty(),
                 |tree| tree.tree.compute_layout(tree.root, Size::MAX_CONTENT).unwrap(),
             )

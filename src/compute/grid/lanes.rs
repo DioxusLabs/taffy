@@ -327,6 +327,20 @@ struct TrackState {
     /// Indexes of the skipped spaces that have no larger one after them, in stacking-axis order. Only these
     /// can gain a `next_larger` when a space is appended, so appending need not revisit the rest.
     largest_skipped: Vec<usize>,
+    /// How far dense packing has searched the spans that start at this track
+    search_bounds: Vec<SearchBound>,
+}
+
+/// A span of tracks has no position before `position` at which an item of size `extent` or larger fits into an
+/// opening of every track. Openings only ever shrink as items are placed, so this holds for the rest of placement.
+#[derive(Copy, Clone)]
+struct SearchBound {
+    /// The number of tracks in the span
+    span: usize,
+    /// The smallest item size the bound applies to
+    extent: f32,
+    /// The position before which no such item fits
+    position: f32,
 }
 
 impl TrackState {
@@ -428,25 +442,44 @@ impl TrackState {
 
 /// The lowest stacking-axis position, no further than `max_position`, at which an item of size `extent` fits
 /// into an opening of every one of `tracks`. Positions at which every track is at its open end do not count.
-fn lowest_opening_in_span(tracks: &[TrackState], extent: f32, max_position: f32) -> Option<f32> {
+///
+/// The search resumes from where an earlier search of the same span for an item no larger than this one got to,
+/// so that openings which the tracks never share are not walked again for every item.
+fn lowest_opening_in_span(tracks: &mut [TrackState], extent: f32, max_position: f32) -> Option<f32> {
+    let span = tracks.len();
+    let bound_index = tracks[0].search_bounds.iter().position(|bound| bound.span == span);
+    let bound = bound_index.map(|index| tracks[0].search_bounds[index]);
+    let start = bound.filter(|bound| bound.extent <= extent).map_or(0.0, |bound| bound.position);
+
     // Each track moves the position on to the first place the item fits in that track, until all of them agree
-    let mut position = 0.0;
-    loop {
+    let mut position = start;
+    let result = loop {
         let mut next_position = position;
         let mut in_skipped_space = false;
-        for track in tracks {
+        for track in tracks.iter() {
             let (fit_position, is_skipped_space) = track.first_fit(next_position, extent);
             next_position = fit_position;
             in_skipped_space |= is_skipped_space;
         }
-        if next_position > max_position {
-            return None;
-        }
-        if next_position == position {
-            return in_skipped_space.then_some(position);
-        }
+        let is_settled = next_position == position;
         position = next_position;
+        if position > max_position {
+            break None;
+        }
+        if is_settled {
+            break in_skipped_space.then_some(position);
+        }
+    };
+
+    // A search that resumed from the bound and got no further has nothing to add to it
+    if position > start || bound.is_none_or(|bound| extent < bound.extent) {
+        let bound = SearchBound { span, extent, position };
+        match bound_index {
+            Some(index) => tracks[0].search_bounds[index] = bound,
+            None => tracks[0].search_bounds.push(bound),
+        }
     }
+    result
 }
 
 /// Step 4 of <https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm>: the highest skipped space the item fits into whose tracks have the same total size as its
@@ -455,7 +488,7 @@ fn lowest_opening_in_span(tracks: &[TrackState], extent: f32, max_position: f32)
 /// `openings` is scratch space, passed in so that its allocation is reused from one item to the next.
 #[allow(clippy::too_many_arguments)]
 fn find_dense_placement(
-    tracks: &[TrackState],
+    tracks: &mut [TrackState],
     grid_axis_tracks: &[GridTrack],
     normal_start: usize,
     span: usize,
@@ -476,7 +509,7 @@ fn find_dense_placement(
         if spanned_track_size(grid_axis_tracks, start, span) != normal_track_size {
             return None;
         }
-        let position = lowest_opening_in_span(&tracks[start..start + span], extent, normal_position)?;
+        let position = lowest_opening_in_span(&mut tracks[start..start + span], extent, normal_position)?;
         Some((start, position))
     }));
     let highest = openings.iter().map(|&(_, position)| position).fold(f32::INFINITY, f32_min);
@@ -1480,6 +1513,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             last_item: None,
             skipped: Vec::new(),
             largest_skipped: Vec::new(),
+            search_bounds: Vec::new(),
         });
         dense_openings.clear();
         lane_placements.clear();
@@ -1540,7 +1574,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             // https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm)
             let backfill = if dense {
                 find_dense_placement(
-                    &track_states,
+                    &mut track_states,
                     &grid_axis_tracks,
                     start_track,
                     span,
