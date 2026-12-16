@@ -18,6 +18,7 @@ Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-g
 
 ### Fixed
 
+- Flexbox: resolve cross-axis auto margins to zero, instead of giving them negative space, when a flex item overflows its line (#1299).
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 - Fix premature wrapping and overlap of floats when their containing block extends beyond its block formatting context.

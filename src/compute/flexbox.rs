@@ -2431,26 +2431,27 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
 
         for child in line.items.iter_mut() {
             let free_space = line_cross_size - child.outer_target_size.cross(constants.dir);
+            let margin_space = free_space.max(0.0);
 
             if child.margin_is_auto.cross_start(constants.dir) && child.margin_is_auto.cross_end(constants.dir) {
                 if constants.is_row {
-                    child.margin.top = free_space / 2.0;
-                    child.margin.bottom = free_space / 2.0;
+                    child.margin.top = margin_space / 2.0;
+                    child.margin.bottom = margin_space / 2.0;
                 } else {
-                    child.margin.left = free_space / 2.0;
-                    child.margin.right = free_space / 2.0;
+                    child.margin.left = margin_space / 2.0;
+                    child.margin.right = margin_space / 2.0;
                 }
             } else if child.margin_is_auto.cross_start(constants.dir) {
                 if constants.is_row {
-                    child.margin.top = free_space;
+                    child.margin.top = margin_space;
                 } else {
-                    child.margin.left = free_space;
+                    child.margin.left = margin_space;
                 }
             } else if child.margin_is_auto.cross_end(constants.dir) {
                 if constants.is_row {
-                    child.margin.bottom = free_space;
+                    child.margin.bottom = margin_space;
                 } else {
-                    child.margin.right = free_space;
+                    child.margin.right = margin_space;
                 }
             } else {
                 // 14. Align all flex items along the cross-axis.

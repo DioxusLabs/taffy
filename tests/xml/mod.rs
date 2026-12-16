@@ -17396,6 +17396,26 @@ mod flex {
     }
 
     #[test]
+    fn margin_auto_cross_overflow__border_box_ltr() {
+        crate::run_xml_test("flex", "margin_auto_cross_overflow__border_box_ltr");
+    }
+
+    #[test]
+    fn margin_auto_cross_overflow__content_box_ltr() {
+        crate::run_xml_test("flex", "margin_auto_cross_overflow__content_box_ltr");
+    }
+
+    #[test]
+    fn margin_auto_cross_overflow__border_box_rtl() {
+        crate::run_xml_test("flex", "margin_auto_cross_overflow__border_box_rtl");
+    }
+
+    #[test]
+    fn margin_auto_cross_overflow__content_box_rtl() {
+        crate::run_xml_test("flex", "margin_auto_cross_overflow__content_box_rtl");
+    }
+
+    #[test]
     fn margin_auto_left__border_box_ltr() {
         crate::run_xml_test("flex", "margin_auto_left__border_box_ltr");
     }
