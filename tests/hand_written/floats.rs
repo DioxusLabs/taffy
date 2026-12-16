@@ -112,6 +112,49 @@ fn root_style(width: f32) -> Style {
     Style { display: Display::Block, size: Size { width: length(width), height: auto() }, ..Default::default() }
 }
 
+#[test]
+fn floats_use_the_edges_of_a_container_wider_than_the_formatting_context() {
+    // The 300px container overflows a 100px BFC on either the right or the left.
+    // All three floats fit exactly, with the third spanning two segments.
+    for (offset, start, end, first_x, second_x) in
+        [(0.0, Float::Left, Float::Right, 0.0, 180.0), (-200.0, Float::Right, Float::Left, 180.0, 0.0)]
+    {
+        let mut taffy = new_test_tree();
+        let first = taffy.new_leaf(float_block(120.0, 30.0, start)).unwrap();
+        let second = taffy.new_leaf(float_block(120.0, 50.0, end)).unwrap();
+        let third = taffy.new_leaf(float_block(60.0, 40.0, end)).unwrap();
+        let wide = taffy
+            .new_with_children(
+                Style { margin: Rect { left: length(offset), ..Rect::zero() }, ..root_style(300.0) },
+                &[first, second, third],
+            )
+            .unwrap();
+        let root = taffy.new_with_children(root_style(100.0), &[wide]).unwrap();
+
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+
+        assert_eq!(taffy.layout(first).unwrap().location, Point { x: first_x, y: 0.0 });
+        assert_eq!(taffy.layout(second).unwrap().location, Point { x: second_x, y: 0.0 });
+        assert_eq!(taffy.layout(third).unwrap().location, Point { x: 120.0, y: 0.0 });
+    }
+}
+
+#[test]
+fn float_edge_at_the_formatting_context_boundary_still_blocks_overlap() {
+    let mut taffy = new_test_tree();
+    // The right float starts at x = 100, exactly at the BFC's right edge.
+    // Its inset is zero, but a 101px left float would overlap it by 1px.
+    let right = taffy.new_leaf(float_block(200.0, 30.0, Float::Right)).unwrap();
+    let left = taffy.new_leaf(float_block(101.0, 20.0, Float::Left)).unwrap();
+    let wide = taffy.new_with_children(root_style(300.0), &[right, left]).unwrap();
+    let root = taffy.new_with_children(root_style(100.0), &[wide]).unwrap();
+
+    taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+
+    assert_eq!(taffy.layout(right).unwrap().location, Point { x: 100.0, y: 0.0 });
+    assert_eq!(taffy.layout(left).unwrap().location, Point { x: 0.0, y: 30.0 });
+}
+
 /// Regression test for <https://wpt.live/css/CSS2/floats/floats-rule3-outside-left-001.xht>
 ///
 /// CSS2 float rule 7: a float that is wider than its containing block and has no other
