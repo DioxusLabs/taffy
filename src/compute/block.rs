@@ -978,6 +978,7 @@ fn generate_item_list(
 
             let is_in_same_bfc: bool = is_block
                 && !is_table
+                && !child_style.is_replaced()
                 && !position.is_out_of_flow()
                 && is_not_floated
                 && !is_scroll_container
