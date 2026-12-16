@@ -13,7 +13,7 @@ use crate::style::{
 use crate::tree::DetailedLayoutInfo;
 use crate::tree::{
     AxisStaticPosition, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId,
-    OofCandidate, OofCandidates, OofPositioningArea, RequestedAxis, RunMode, SizingMode,
+    OofCandidate, OofCandidates, OofPositioningArea, RequestedAxis, RunMode,
 };
 use crate::util::sys::{Vec, f32_max};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
@@ -653,7 +653,6 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
             area_size,
             Rect { left, right, top, bottom },
             margin,
-            SizingMode::ContentSize,
         );
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
         keywords_output.height_is_measured
@@ -709,7 +708,6 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
                 known_dimensions,
                 area_size.map(Some),
                 available_space,
-                SizingMode::ContentSize,
                 Line::FALSE,
             );
             known_dimensions.unwrap_or(measured_size)
@@ -722,7 +720,6 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
         known_dimensions_are_definite: Size { width: true, height: height_is_definite },
         parent_size: area_size.map(Some),
         available_space,
-        sizing_mode: SizingMode::ContentSize,
         axis: RequestedAxis::Both,
         run_mode: RunMode::PerformLayout,
         vertical_margins_are_collapsible: Line::FALSE,

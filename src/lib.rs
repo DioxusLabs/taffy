@@ -97,24 +97,25 @@ mod readme_doctest {
     #![doc = include_str!("../README.md")]
 }
 
-#[cfg(feature = "flexbox")]
-#[doc(inline)]
-pub use crate::compute::compute_flexbox_layout;
-#[cfg(feature = "grid_lanes")]
-#[doc(inline)]
-pub use crate::compute::compute_grid_lanes_layout;
-#[cfg(feature = "grid")]
-#[doc(inline)]
-pub use crate::compute::compute_grid_layout;
 pub use crate::compute::detailed_info::*;
 #[doc(inline)]
 pub use crate::compute::{
-    OofLayoutResult, compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout,
-    compute_oof_layout_for_area, compute_root_layout, resolve_static_offset, round_layout,
+    OofLayoutResult, compute_cached_intrinsic_widths, compute_cached_layout, compute_hidden_layout,
+    compute_leaf_intrinsic_widths, compute_leaf_layout, compute_oof_layout, compute_oof_layout_for_area,
+    compute_root_layout, resolve_static_offset, round_layout,
 };
 #[cfg(feature = "block_layout")]
 #[doc(inline)]
-pub use crate::compute::{compute_block_align_content_offset, compute_block_layout};
+pub use crate::compute::{compute_block_align_content_offset, compute_block_intrinsic_widths, compute_block_layout};
+#[cfg(feature = "flexbox")]
+#[doc(inline)]
+pub use crate::compute::{compute_flexbox_intrinsic_widths, compute_flexbox_layout};
+#[cfg(feature = "grid")]
+#[doc(inline)]
+pub use crate::compute::{compute_grid_intrinsic_widths, compute_grid_layout};
+#[cfg(feature = "grid_lanes")]
+#[doc(inline)]
+pub use crate::compute::{compute_grid_lanes_intrinsic_widths, compute_grid_lanes_layout};
 #[doc(inline)]
 pub use crate::style::Style;
 #[cfg(feature = "taffy_tree")]

@@ -370,25 +370,25 @@ fn relayout_is_stable_with_rounding() {
     taffy.compute_layout(root, Size::MAX_CONTENT).ok();
     taffy.print_tree(root);
 
-    let initial_root_layout = taffy.layout(root).unwrap().clone();
+    let initial_root_layout = *taffy.layout(root).unwrap();
     assert_eq!(initial_root_layout.location.x, 0.0);
     assert_eq!(initial_root_layout.location.y, 0.0);
     assert_eq!(initial_root_layout.size.width, 1920.0);
     assert_eq!(initial_root_layout.size.height, 1080.0);
 
-    let initial_outer_layout = taffy.layout(outer).unwrap().clone();
+    let initial_outer_layout = *taffy.layout(outer).unwrap();
     assert_eq!(initial_outer_layout.location.x, 2.0);
     assert_eq!(initial_outer_layout.location.y, 0.0);
     assert_eq!(initial_outer_layout.size.width, 1920.0);
     assert_eq!(initial_outer_layout.size.height, 1080.0);
 
-    let initial_wrapper_layout = taffy.layout(wrapper).unwrap().clone();
+    let initial_wrapper_layout = *taffy.layout(wrapper).unwrap();
     assert_eq!(initial_wrapper_layout.location.x, 0.0);
     assert_eq!(initial_wrapper_layout.location.y, 0.0);
     assert_eq!(initial_wrapper_layout.size.width, 150.0);
     assert_eq!(initial_wrapper_layout.size.height, 1080.0);
 
-    let initial_inner_layout = taffy.layout(inner).unwrap().clone();
+    let initial_inner_layout = *taffy.layout(inner).unwrap();
     assert_eq!(initial_inner_layout.location.x, -150.0);
     assert_eq!(initial_inner_layout.location.y, 0.0);
     assert_eq!(initial_inner_layout.size.width, 300.0);
@@ -495,8 +495,7 @@ fn relayout_block_parent_as(container: Style) {
     assert_eq!(relaid, fresh);
 }
 
-/// A flex container lays its items out with `SizingMode::ContentSize` and without collapsible
-/// margins. The block container it was before used `SizingMode::InherentSize` and collapsible margins.
+/// A flex container lays out its items without collapsible margins, unlike the original block parent.
 #[test]
 #[cfg(all(feature = "block_layout", feature = "flexbox"))]
 fn block_child_does_not_keep_collapsed_margin_as_flex_item() {
@@ -507,8 +506,7 @@ fn block_child_does_not_keep_collapsed_margin_as_flex_item() {
     });
 }
 
-/// A grid container lays its items out with `SizingMode::InherentSize`, as the block container it
-/// was before did: only `vertical_margins_are_collapsible` differs between the two layout inputs.
+/// A grid container lays out its items without collapsible margins, unlike the original block parent.
 #[test]
 #[cfg(all(feature = "block_layout", feature = "flexbox", feature = "grid"))]
 fn block_child_does_not_keep_collapsed_margin_as_grid_item() {
@@ -522,10 +520,8 @@ fn block_child_does_not_keep_collapsed_margin_as_grid_item() {
 /// </div>
 /// ```
 ///
-/// The outer box then becomes `display: flex`. The grid container measured the first item with
-/// `SizingMode::InherentSize`, which applies the item's `min-width`. The flex container measures
-/// the same item's flex base size with `SizingMode::ContentSize`, which does not: both items
-/// have a flex base size of zero and grow equally.
+/// The outer box then becomes `display: flex`. Its first child's grid contribution included
+/// `min-width`, but its flex base size does not: both items have a base size of zero and grow equally.
 #[test]
 #[cfg(all(feature = "block_layout", feature = "flexbox", feature = "grid"))]
 fn flex_base_size_is_not_answered_by_an_inherent_size_measurement() {

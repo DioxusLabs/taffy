@@ -6,8 +6,8 @@ use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
 use crate::tree::{
-    AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-    OofCandidates, OofPositioningArea, RunMode, SizingMode,
+    AxisStaticPosition, Baselines, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutInput, LayoutOutput,
+    LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates, OofPositioningArea, RunMode,
 };
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
@@ -34,14 +34,16 @@ use types::{GridItem, GridTrackKind, TrackCounts};
 pub(crate) use types::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
 
 #[cfg(feature = "grid_lanes")]
-pub use lanes::{DetailedGridLanesInfo, DetailedGridLanesItemInfo, compute_grid_lanes_layout};
+pub use lanes::{
+    DetailedGridLanesInfo, DetailedGridLanesItemInfo, compute_grid_lanes_intrinsic_widths, compute_grid_lanes_layout,
+};
 pub use types::{GridLineNames, GridLineNamesIter};
 
 mod alignment;
 mod explicit_grid;
 mod implicit_grid;
 #[cfg(feature = "grid_lanes")]
-mod lanes;
+pub(crate) mod lanes;
 mod placement;
 mod track_sizing;
 mod types;
@@ -100,6 +102,8 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     tree: &Tree,
     style: &Tree::GridContainerStyle<'_>,
     inputs: LayoutInput,
+    intrinsic: bool,
+    flex_item: bool,
 ) -> GridContainerConstants {
     let LayoutInput { known_dimensions, parent_size, available_space, .. } = inputs;
 
@@ -109,25 +113,41 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
 
     // 1. Compute "available grid space"
     // https://www.w3.org/TR/css-grid-1/#available-grid-space
-    let aspect_ratio = style.aspect_ratio();
-    let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
-    let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
+    let aspect_ratio = if intrinsic { None } else { style.aspect_ratio() };
+    let padding = if intrinsic {
+        Rect::ZERO
+    } else {
+        style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis))
+    };
+    let border = if intrinsic {
+        Rect::ZERO
+    } else {
+        style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis))
+    };
     let padding_border = padding + border;
     let padding_border_size = padding_border.sum_axes();
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
-    let min_size = style
-        .min_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let max_size = style
-        .max_size()
-        .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
-        .maybe_add(box_sizing_adjustment);
-    let preferred_size = if inputs.sizing_mode == SizingMode::InherentSize {
+    let min_size = if intrinsic {
+        Size::NONE
+    } else {
+        style
+            .min_size()
+            .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment)
+    };
+    let max_size = if intrinsic {
+        Size::NONE
+    } else {
+        style
+            .max_size()
+            .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment)
+    };
+    let preferred_size = if !intrinsic && !flex_item {
         style
             .size()
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
@@ -140,10 +160,14 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
     // *horizontal* space to be reserved for a scrollbar
-    let scrollbar_gutter = style.overflow().transpose().map(|overflow| match overflow {
-        Overflow::Scroll => style.scrollbar_width(),
-        _ => 0.0,
-    });
+    let scrollbar_gutter = if intrinsic {
+        Point::ZERO
+    } else {
+        style.overflow().transpose().map(|overflow| match overflow {
+            Overflow::Scroll => style.scrollbar_width(),
+            _ => 0.0,
+        })
+    };
     #[cfg(feature = "content_size")]
     let is_scroll_container = {
         let overflow = style.overflow();
@@ -227,10 +251,30 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     node: NodeId,
     inputs: LayoutInput,
 ) -> LayoutOutput {
+    compute_grid::<Tree, false, false>(tree, node, inputs)
+}
+
+/// Measure the content-box intrinsic widths of a grid container.
+pub fn compute_grid_intrinsic_widths<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: IntrinsicWidthsInput,
+) -> IntrinsicWidthsOutput {
+    let min = compute_grid::<Tree, true, false>(tree, node, inputs.layout_input(AvailableSpace::MinContent)).size.width;
+    let max = compute_grid::<Tree, true, false>(tree, node, inputs.layout_input(AvailableSpace::MaxContent)).size.width;
+    super::intrinsic::widths(min, max, true)
+}
+
+/// Shared grid placement and track sizing for layout and intrinsic measurement.
+pub(crate) fn compute_grid<Tree: LayoutGridContainer, const INTRINSIC: bool, const FLEX_ITEM: bool>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
 
     let style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, INTRINSIC, FLEX_ITEM);
     let GridContainerConstants {
         direction,
         contain,
@@ -789,14 +833,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         if child_style.box_generation_mode() == BoxGenerationMode::None {
             drop(child_style);
             tree.set_unrounded_layout(child, &Layout::with_order(order));
-            tree.perform_child_layout(
-                child,
-                Size::NONE,
-                Size::NONE,
-                Size::MAX_CONTENT,
-                SizingMode::InherentSize,
-                Line::FALSE,
-            );
+            tree.perform_child_layout(child, Size::NONE, Size::NONE, Size::MAX_CONTENT, Line::FALSE);
             order += 1;
             return;
         }

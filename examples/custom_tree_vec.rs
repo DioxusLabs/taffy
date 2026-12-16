@@ -161,6 +161,25 @@ impl taffy::LayoutPartialTree for Tree {
         0.0
     }
 
+    fn compute_intrinsic_widths(
+        &mut self,
+        node_id: NodeId,
+        inputs: taffy::IntrinsicWidthsInput,
+    ) -> taffy::IntrinsicWidthsOutput {
+        let node = self.node_from_id(node_id);
+        match node.kind {
+            NodeKind::Flexbox => taffy::compute_flexbox_intrinsic_widths(self, node_id, inputs),
+            NodeKind::Grid => taffy::compute_grid_intrinsic_widths(self, node_id, inputs),
+            NodeKind::Text => taffy::compute_leaf_intrinsic_widths(inputs, |known, space| {
+                let metrics = FontMetrics { char_width: 10.0, char_height: 10.0 };
+                text_measure_function(known, space, node.text_data.as_ref().unwrap(), &metrics)
+            }),
+            NodeKind::Image => taffy::compute_leaf_intrinsic_widths(inputs, |known, _| {
+                image_measure_function(known, node.image_data.as_ref().unwrap())
+            }),
+        }
+    }
+
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: taffy::tree::LayoutInput) -> taffy::tree::LayoutOutput {
         compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
             let node = &mut tree.nodes[usize::from(node_id)];

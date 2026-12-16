@@ -1,3 +1,5 @@
+#![allow(clippy::module_inception)]
+
 mod hand_written {
     mod absolute_replaced;
     mod adversarial_styles;

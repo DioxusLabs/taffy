@@ -6,13 +6,29 @@ use crate::geometry::{Point, Rect};
 use crate::style::CalcHandle;
 use crate::style::{AvailableSpace, Overflow};
 use crate::tree::{Baselines, CollapsibleMarginSet, RunMode};
-use crate::tree::{LayoutInput, LayoutOutput, SizingMode};
+use crate::tree::{IntrinsicWidthsInput, IntrinsicWidthsOutput, LayoutInput, LayoutOutput};
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
 use crate::util::sys::f32_max;
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{BoxSizing, CoreStyle};
 use core::unreachable;
+
+/// Measure a leaf in the two intrinsic width constraints, in content-box coordinates.
+///
+/// The callback may use the supplied height constraints, so its result is conservatively
+/// treated as block-dependent. A tree with a dedicated intrinsic text measurement can
+/// return its own `IntrinsicWidthsOutput` instead.
+pub fn compute_leaf_intrinsic_widths(
+    inputs: IntrinsicWidthsInput,
+    mut measure: impl FnMut(Size<Option<f32>>, Size<AvailableSpace>) -> Size<f32>,
+) -> IntrinsicWidthsOutput {
+    let mut width = |available_width| {
+        let inputs = inputs.layout_input(available_width);
+        measure(inputs.known_dimensions, inputs.available_space).width
+    };
+    super::intrinsic::widths(width(AvailableSpace::MinContent), width(AvailableSpace::MaxContent), true)
+}
 
 /// Compute the size of a leaf node (node with no children)
 ///
@@ -27,7 +43,7 @@ pub fn compute_leaf_layout<MeasureFunction>(
 where
     MeasureFunction: FnOnce(Size<Option<f32>>, Size<AvailableSpace>) -> Size<f32>,
 {
-    let LayoutInput { known_dimensions, parent_size, available_space, sizing_mode, run_mode, .. } = inputs;
+    let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
 
     // Note: both horizontal and vertical percentage padding/borders are resolved against the container's inline size (i.e. width).
     // This is not a bug, but is how CSS is specified (see: https://developer.mozilla.org/en-US/docs/Web/CSS/padding#values)
@@ -38,24 +54,15 @@ where
     let box_sizing_adjustment = if style.box_sizing() == BoxSizing::ContentBox { pb_sum } else { Size::ZERO };
 
     // Resolve node's preferred/min/max sizes (width/heights) against the available space (percentages resolve to pixel values)
-    // For ContentSize mode, we pretend that the node has no size styles as these should be ignored.
-    let (style_size, node_min_size, node_max_size, aspect_ratio) = match sizing_mode {
-        SizingMode::ContentSize => (Size::NONE, Size::NONE, Size::NONE, None),
-        SizingMode::InherentSize => {
-            let aspect_ratio = style.aspect_ratio();
-            let style_size =
-                style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
-            let style_min_size = style
-                .min_size()
-                .maybe_resolve(parent_size, &resolve_calc_value)
-                .maybe_apply_aspect_ratio(aspect_ratio)
-                .maybe_add(box_sizing_adjustment);
-            let style_max_size =
-                style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
-
-            (style_size, style_min_size, style_max_size, aspect_ratio)
-        }
-    };
+    let aspect_ratio = style.aspect_ratio();
+    let style_size = style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
+    let node_min_size = style
+        .min_size()
+        .maybe_resolve(parent_size, &resolve_calc_value)
+        .maybe_apply_aspect_ratio(aspect_ratio)
+        .maybe_add(box_sizing_adjustment);
+    let node_max_size =
+        style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment);
 
     let sizing = LeafSizing {
         min_size: node_min_size,
