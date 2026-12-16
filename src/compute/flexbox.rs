@@ -18,8 +18,6 @@ use crate::tree::{
 };
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
-use crate::util::debug::debug_log;
-use crate::util::sys::{Vec, f32_max, f32_min, new_vec_with_capacity};
 use crate::util::sys::{Vec, f32_max, f32_min, new_vec_with_capacity};
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{BoxGenerationMode, BoxSizing, Dimension, Direction, RequestedAxis};
