@@ -39163,6 +39163,30 @@ mod grid_lanes {
 
     #[cfg(feature = "grid_lanes")]
     #[test]
+    fn grid_lanes_fr_tracks_sum_below_one_indefinite_height__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_fr_tracks_sum_below_one_indefinite_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_fr_tracks_sum_below_one_indefinite_height__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_fr_tracks_sum_below_one_indefinite_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_fr_tracks_sum_below_one_indefinite_height__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_fr_tracks_sum_below_one_indefinite_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_fr_tracks_sum_below_one_indefinite_height__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_fr_tracks_sum_below_one_indefinite_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
     fn grid_lanes_gap__border_box_ltr() {
         crate::run_xml_test("grid_lanes", "grid_lanes_gap__border_box_ltr");
     }

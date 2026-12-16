@@ -939,8 +939,15 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     inner_node_size.set(grid_axis, Some(grid_axis_content_box));
 
     // Percentage track sizes and gaps resolve against the now-definite content box, so track sizing is re-run once
-    // when the container's grid-axis size was indefinite, as the grid algorithm does
-    if outer_node_size.get(grid_axis).is_none() && grid_axis_tracks.iter().any(|track| track.uses_percentage()) {
+    // when the container's grid-axis size was indefinite, as the grid algorithm does.
+    // Flexible tracks whose flex factors sum to less than one fill only that fraction of the content box, which is
+    // narrower than the space they were sized from, so they are also re-run.
+    let grid_axis_size_was_indefinite = outer_node_size.get(grid_axis).is_none();
+    let has_percentage_track = grid_axis_tracks.iter().any(|track| track.uses_percentage());
+    let flex_factor_sum: f32 =
+        grid_axis_tracks.iter().filter(|track| track.is_flexible()).map(|track| track.flex_factor()).sum();
+    let flexible_tracks_underfill = flex_factor_sum > 0.0 && flex_factor_sum < 1.0;
+    if grid_axis_size_was_indefinite && (has_percentage_track || flexible_tracks_underfill) {
         for item in items[..definite_count].iter_mut() {
             item.grid_area_size_cache = None;
             item.min_content_contribution_cache.set(grid_axis, None);
