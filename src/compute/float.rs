@@ -527,10 +527,15 @@ impl FloatContext {
 
             let start_y = last_y_end.max(start_y);
 
+            // A float whose margin box has no width takes up no horizontal space, so nothing has to avoid it.
+            // It still gets a segment so that it affects `clear` and the placement of later floats.
+            let occupies_space = floated_box.width > 0.0;
             let mut insets = containing_block_insets;
-            insets[direction] += floated_box.width;
             let mut has_float = [false; 2];
-            has_float[slot] = true;
+            if occupies_space {
+                insets[direction] += floated_box.width;
+                has_float[slot] = true;
+            }
             self.segments.push(Segment { y: start_y..(start_y + floated_box.height), insets, has_float });
 
             // Update last_placed_float
@@ -605,10 +610,13 @@ impl FloatContext {
         };
 
         // Update inset for the range of segments that the float is placed in
-        let placed_inset_plus_width = placed_inset + floated_box.width;
-        for segment in &mut self.segments[start_idx..=end_idx] {
-            segment.insets[direction] = placed_inset_plus_width;
-            segment.has_float[slot] = true;
+        // (a float whose margin box has no width takes up no horizontal space, so it leaves the insets alone)
+        if floated_box.width > 0.0 {
+            let placed_inset_plus_width = placed_inset + floated_box.width;
+            for segment in &mut self.segments[start_idx..=end_idx] {
+                segment.insets[direction] = placed_inset_plus_width;
+                segment.has_float[slot] = true;
+            }
         }
 
         // Update last_placed_float
@@ -675,7 +683,7 @@ impl FloatContext {
 
         // The min starting segment index
         let at_least = after.map(|idx| idx + 1).unwrap_or(0);
-        let hwm = at_least.max(self.cleared_segment(clear).map(|idx| idx + 1).unwrap_or(0));
+        let hwm = at_least.max(self.cleared_segment(clear).unwrap_or(0));
 
         let start_idx = self
             .segments
@@ -775,7 +783,7 @@ impl FloatContext {
 
         // The min starting segment index
         let at_least = after.map(|idx| idx + 1).unwrap_or(0);
-        let hwm = at_least.max(self.cleared_segment(clear).map(|idx| idx + 1).unwrap_or(0));
+        let hwm = at_least.max(self.cleared_segment(clear).unwrap_or(0));
 
         let start_idx = self
             .segments
