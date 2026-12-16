@@ -1,0 +1,35 @@
+<test name="percentage_padding_flex_basis_row_shrink__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="flex" direction="ltr" position="absolute" flex-direction="column" align-items="flex-start">
+      <div display="flex" direction="ltr" position="relative" width="160px">
+        <div display="block" direction="ltr" position="relative" padding-top="0px" padding-left="10%" padding-bottom="0px" padding-right="10%">
+          <div direction="ltr" position="relative" width="100px" height="20px"/>
+        </div>
+        <div direction="ltr" position="relative" width="60px" min-width="0px"/>
+      </div>
+      <div display="flex" direction="ltr" position="relative" width="160px">
+        <div display="block" direction="ltr" position="relative" min-width="0px" padding-top="0px" padding-left="10%" padding-bottom="0px" padding-right="10%">
+          <div direction="ltr" position="relative" width="100px" height="20px"/>
+        </div>
+        <div direction="ltr" position="relative" width="60px" min-width="0px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="160" height="40">
+      <node x="0" y="0" width="160" height="20">
+        <node x="0" y="0" width="132" height="20">
+          <node x="16" y="0" width="100" height="20"/>
+        </node>
+        <node x="132" y="0" width="28" height="20"/>
+      </node>
+      <node x="0" y="20" width="160" height="20">
+        <node x="0" y="0" width="112" height="20">
+          <node x="16" y="0" width="100" height="20"/>
+        </node>
+        <node x="112" y="0" width="48" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>

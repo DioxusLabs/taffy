@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>Cyclic percentage padding in an intrinsically sized flex row</title>
+</head>
+<body>
+
+<div id="test-root" style="display: flex; width: max-content;">
+  <div style="display: block; padding: 0 10%; min-width: 0;">
+    <div style="width: 100px; height: 20px;"></div>
+  </div>
+</div>
+
+</body>
+</html>
