@@ -1,0 +1,15 @@
+<test name="grid_lanes_intrinsic_auto_repeat_explicit_grid_span__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" width="300px" fit-tolerance="0px" grid-template-columns="repeat(auto-fill, auto)">
+      <div direction="ltr" position="relative" width="100px" height="20px" grid-column-start="1" grid-column-end="-1"/>
+      <div direction="ltr" position="relative" width="30px" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="40">
+      <node x="0" y="0" width="100" height="20"/>
+      <node x="0" y="20" width="30" height="20"/>
+    </node>
+  </expectations>
+</test>
