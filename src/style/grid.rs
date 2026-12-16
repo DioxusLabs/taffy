@@ -407,44 +407,30 @@ impl GridAutoFlow {
 /// Controls which axis of a grid lanes container has grid tracks. Items are stacked along the other
 /// ("stacking") axis.
 ///
-/// Defaults to [`GridLanesDirection::Column`] (column tracks, items stack vertically)
+/// Defaults to [`GridLanesDirection::Normal`]
 ///
 /// Tentative name and values: <https://github.com/w3c/csswg-drafts/issues/12803>
 #[cfg(feature = "grid_lanes")]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum GridLanesDirection {
+    /// Row tracks if `grid-template-columns` is `none` and `grid-template-rows` is not, else column tracks
+    ///
+    /// <https://drafts.csswg.org/css-grid-3/#grid-lanes-orientation>
+    #[default]
+    Normal,
     /// Row tracks (from `grid-template-rows`); items stack along the inline axis
     Row,
     /// Column tracks (from `grid-template-columns`); items stack along the block axis
-    #[default]
     Column,
 }
 
 #[cfg(all(feature = "grid_lanes", feature = "parse"))]
 crate::util::parse::impl_parse_for_keyword_enum!(GridLanesDirection,
+    "normal" => Normal,
     "row" => Row,
     "column" => Column,
 );
-
-#[cfg(feature = "grid_lanes")]
-impl GridLanesDirection {
-    /// The axis that has grid tracks
-    pub const fn grid_axis(&self) -> AbsoluteAxis {
-        match self {
-            Self::Row => AbsoluteAxis::Vertical,
-            Self::Column => AbsoluteAxis::Horizontal,
-        }
-    }
-
-    /// The axis along which items are stacked
-    pub const fn stacking_axis(&self) -> AbsoluteAxis {
-        match self {
-            Self::Row => AbsoluteAxis::Horizontal,
-            Self::Column => AbsoluteAxis::Vertical,
-        }
-    }
-}
 
 /// The tie threshold for grid lanes auto-placement (`fit-tolerance`).
 ///

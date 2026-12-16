@@ -6,7 +6,7 @@
 
 Initial support for CSS Grid Level 3 [Grid Lanes](https://drafts.csswg.org/css-grid-3/) (`display: grid-lanes`) behind the new `grid_lanes` feature.
 
-- Style API: `Display::GridLanes`, `GridLanesDirection` (`Style::grid_lanes_direction`) and `FitTolerance` (`Style::fit_tolerance`). The new `GridContainerStyle` getters have default implementations.
+- Style API: `Display::GridLanes`, `GridLanesDirection` (`Style::grid_lanes_direction`, defaulting to `Normal`, which uses row tracks if only a row template is set) and `FitTolerance` (`Style::fit_tolerance`). The new `GridContainerStyle` getters have default implementations.
 - Waterfall layout of items along the stacking axis.
 - Auto-placed items contribute to intrinsically sized grid-axis tracks.
 - `dense` packing (`grid-auto-flow: dense`) backfills skipped spaces.

@@ -960,7 +960,7 @@ impl<S: CheapCloneStr> Style<S> {
         #[cfg(feature = "grid")]
         grid_auto_flow: GridAutoFlow::Row,
         #[cfg(feature = "grid_lanes")]
-        grid_lanes_direction: GridLanesDirection::Column,
+        grid_lanes_direction: GridLanesDirection::Normal,
         #[cfg(feature = "grid_lanes")]
         fit_tolerance: FitTolerance::ZERO,
         #[cfg(feature = "grid")]

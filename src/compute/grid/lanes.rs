@@ -19,7 +19,7 @@ use crate::compute::common::alignment::child_first_baseline;
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
-use crate::style::{AlignSelf, OriginZeroGridPlacement};
+use crate::style::{AlignSelf, GridLanesDirection, OriginZeroGridPlacement};
 use crate::sys::{DefaultCheapStr, String};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
@@ -1069,8 +1069,19 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         mut inner_node_size,
     } = constants;
 
-    let grid_axis = style.grid_lanes_direction().grid_axis().as_abstract_naive();
-    let stacking_axis = style.grid_lanes_direction().stacking_axis().as_abstract_naive();
+    let grid_axis = match style.grid_lanes_direction() {
+        GridLanesDirection::Row => AbstractAxis::Block,
+        GridLanesDirection::Column => AbstractAxis::Inline,
+        GridLanesDirection::Normal => {
+            let has_tracks = |template: Option<_>| template.into_iter().flatten().next().is_some();
+            if !has_tracks(style.grid_template_columns()) && has_tracks(style.grid_template_rows()) {
+                AbstractAxis::Block
+            } else {
+                AbstractAxis::Inline
+            }
+        }
+    };
+    let stacking_axis = grid_axis.other();
     let fit_tolerance = style.fit_tolerance();
     let dense = style.grid_auto_flow().is_dense();
     let stacking_gap_style = style.gap().get(stacking_axis);
