@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: an item whose margin box is negative reduces the gap after it, but never moves the running position back
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 120px; display: grid-lanes; grid-template-columns: 40px 40px 40px; gap: 20px 0px;">
+  <div style="height: 30px;"></div>
+  <div style="height: 20px; margin-bottom: -30px;"></div>
+  <div style="height: 20px; margin-bottom: -60px;"></div>
+  <div style="height: 10px; grid-column: 2;"></div>
+  <div style="height: 10px; grid-column: 3;"></div>
+  <div style="height: 10px; grid-column: 1;"></div>
+</div>
+
+</body>
+</html>
