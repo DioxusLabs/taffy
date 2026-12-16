@@ -22328,6 +22328,26 @@ mod float {
     }
 
     #[test]
+    fn float_overflowing_containing_block__border_box_ltr() {
+        crate::run_xml_test("float", "float_overflowing_containing_block__border_box_ltr");
+    }
+
+    #[test]
+    fn float_overflowing_containing_block__content_box_ltr() {
+        crate::run_xml_test("float", "float_overflowing_containing_block__content_box_ltr");
+    }
+
+    #[test]
+    fn float_overflowing_containing_block__border_box_rtl() {
+        crate::run_xml_test("float", "float_overflowing_containing_block__border_box_rtl");
+    }
+
+    #[test]
+    fn float_overflowing_containing_block__content_box_rtl() {
+        crate::run_xml_test("float", "float_overflowing_containing_block__content_box_rtl");
+    }
+
+    #[test]
     fn float_percentage_widths_and_margins_sum_to_container__border_box_ltr() {
         crate::run_xml_test("float", "float_percentage_widths_and_margins_sum_to_container__border_box_ltr");
     }
@@ -22605,6 +22625,26 @@ mod float {
     #[test]
     fn float_zero_height_later_float_same_y__content_box_rtl() {
         crate::run_xml_test("float", "float_zero_height_later_float_same_y__content_box_rtl");
+    }
+
+    #[test]
+    fn float_zero_inset_at_bfc_edge__border_box_ltr() {
+        crate::run_xml_test("float", "float_zero_inset_at_bfc_edge__border_box_ltr");
+    }
+
+    #[test]
+    fn float_zero_inset_at_bfc_edge__content_box_ltr() {
+        crate::run_xml_test("float", "float_zero_inset_at_bfc_edge__content_box_ltr");
+    }
+
+    #[test]
+    fn float_zero_inset_at_bfc_edge__border_box_rtl() {
+        crate::run_xml_test("float", "float_zero_inset_at_bfc_edge__border_box_rtl");
+    }
+
+    #[test]
+    fn float_zero_inset_at_bfc_edge__content_box_rtl() {
+        crate::run_xml_test("float", "float_zero_inset_at_bfc_edge__content_box_rtl");
     }
 }
 
