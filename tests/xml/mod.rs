@@ -39447,6 +39447,54 @@ mod grid_lanes {
 
     #[cfg(feature = "grid_lanes")]
     #[test]
+    fn grid_lanes_indefinite_stacking_height__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height_two_columns__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height_two_columns__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height_two_columns__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height_two_columns__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height_two_columns__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height_two_columns__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_indefinite_stacking_height_two_columns__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_indefinite_stacking_height_two_columns__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
     fn grid_lanes_intrinsic_auto_repeat_auto__border_box_ltr() {
         crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_auto__border_box_ltr");
     }
@@ -39929,6 +39977,30 @@ mod grid_lanes {
     #[test]
     fn grid_lanes_intrinsic_auto_repeat_spanning_item__content_box_rtl() {
         crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_spanning_item__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_stacking_width__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_stacking_width__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_stacking_width__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_stacking_width__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_stacking_width__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_stacking_width__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_intrinsic_stacking_width__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_stacking_width__content_box_rtl");
     }
 
     #[cfg(feature = "grid_lanes")]
