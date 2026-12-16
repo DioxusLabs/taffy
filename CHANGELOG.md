@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Flexbox: set a cross-start auto margin to zero, instead of giving it negative space, when a flex item overflows its line (#1299).
+- Flexbox: resolve cross-axis auto margins to zero, instead of giving them negative space, when a flex item overflows its line (#1299).
 - Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
 - Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
 
