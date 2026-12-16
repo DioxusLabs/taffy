@@ -560,6 +560,12 @@ fn shim_baseline_aligned_items(
     }
 }
 
+/// Exchange the first `count` items with the last `count` items, keeping the order within each of the two runs
+fn swap_leading_and_trailing_items(items: &mut [GridItem], count: usize) {
+    let (leading, trailing) = items.split_at_mut(items.len() - count);
+    leading[..count].swap_with_slice(trailing);
+}
+
 /// The largest grid-axis size contributions (margins included) of the auto-placed items sharing a span. One virtual
 /// item per possible start line stands in for the group during track sizing
 /// (<https://drafts.csswg.org/css-grid-3/#track-sizing-performance>).
@@ -1264,6 +1270,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         start: stacking_axis_counts.track_to_prev_oz_line(0),
         end: stacking_axis_counts.track_to_prev_oz_line(1),
     };
+    let auto_placed_count = items.len() - definite_count;
     let mut virtual_groups: Vec<ItemGroup> = Vec::new();
     let mut virtual_group_indexes: Vec<usize> = Vec::new();
     let grid_axis_size_indefinite = inner_node_size.get(grid_axis).is_none();
@@ -1298,9 +1305,21 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 virtual_group_indexes.push(group_index);
             }
         }
-        items.splice(definite_count..definite_count, virtual_items);
+        // Track sizing takes the definitely placed items and the virtual items as one slice. The virtual items are
+        // appended and then exchanged with the auto-placed items that follow the definitely placed ones, which
+        // moves as many items as there are virtual items rather than every auto-placed item.
+        let virtual_count = virtual_items.len();
+        items.reserve_exact(virtual_count);
+        items.extend(virtual_items);
+        if auto_placed_count >= virtual_count {
+            swap_leading_and_trailing_items(&mut items[definite_count..], virtual_count);
+        } else {
+            // The two runs overlap, and a swap would reorder the virtual items
+            items[definite_count..].rotate_left(auto_placed_count);
+        }
     }
-    let sizing_count = definite_count + virtual_group_indexes.len();
+    let virtual_count = virtual_group_indexes.len();
+    let sizing_count = definite_count + virtual_count;
 
     resolve_item_track_indexes(&mut items, col_counts, row_counts);
     match grid_axis {
@@ -1392,7 +1411,9 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             false,
         );
     }
-    items.drain(definite_count..sizing_count);
+    // Only the order of the auto-placed items needs restoring: the virtual items are discarded
+    swap_leading_and_trailing_items(&mut items[definite_count..], auto_placed_count.min(virtual_count));
+    items.truncate(definite_count + auto_placed_count);
     drop(virtual_groups);
     drop(virtual_group_indexes);
 
