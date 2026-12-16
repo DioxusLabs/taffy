@@ -23,7 +23,7 @@ use crate::style::{AlignSelf, OriginZeroGridPlacement};
 use crate::sys::{DefaultCheapStr, String};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-    OofCandidates, OofPositioningArea, RunMode, SizingMode,
+    OofCandidates, OofPositioningArea, RequestedBaselines, RunMode, SizingMode,
 };
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
@@ -439,16 +439,22 @@ fn measure_margin_box_baselines(
     let mut baselines = Vec::with_capacity(items.len());
     for item in items.iter() {
         baselines.push(item.participates_in_baseline_alignment().then(|| {
-            let output = tree.perform_child_layout(
+            let output = tree.compute_child_layout(
                 item.node,
-                Size::NONE,
-                inner_node_size,
-                Size::MAX_CONTENT,
-                SizingMode::InherentSize,
-                Line::FALSE,
+                LayoutInput {
+                    run_mode: RunMode::PerformLayout,
+                    sizing_mode: SizingMode::InherentSize,
+                    axis: RequestedAxis::Both,
+                    known_dimensions: Size::NONE,
+                    known_dimensions_are_definite: Size { width: true, height: true },
+                    parent_size: inner_node_size,
+                    available_space: Size::MAX_CONTENT,
+                    vertical_margins_are_collapsible: Line::FALSE,
+                    requested_baselines: RequestedBaselines::FIRST,
+                },
             );
             let height = output.size.height;
-            child_first_baseline(output.baselines.first, height, item.overflow.y).unwrap_or(height)
+            child_first_baseline(output.baselines.first(), height, item.overflow.y).unwrap_or(height)
                 + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis))
         }));
     }
@@ -580,6 +586,7 @@ impl ItemGroup {
             align_self: AlignSelf::START,
             justify_self: AlignSelf::START,
             baseline: None,
+            last_baseline: None,
             baseline_shim: 0.0,
             row_indexes,
             column_indexes,
@@ -939,9 +946,14 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         AbstractAxis::Block => (align_content, justify_content),
     };
 
+    // Only first baselines are supported, so a request for the last baseline alone needs no layout
+    let size_only = run_mode == RunMode::ComputeSize && !inputs.requested_baselines.first();
+
     if run_mode == RunMode::ComputeSize {
         if let Size { width: Some(width), height: Some(height) } = outer_node_size {
-            return LayoutOutput::from_outer_size(Size { width, height });
+            if size_only {
+                return LayoutOutput::from_outer_size(Size { width, height });
+            }
         }
         match inputs.axis {
             RequestedAxis::Horizontal => {
@@ -1462,7 +1474,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let mut container_border_box = Size::ZERO;
     container_border_box.set(grid_axis, grid_axis_border_box);
     container_border_box.set(stacking_axis, stacking_axis_border_box);
-    if run_mode == RunMode::ComputeSize {
+    if size_only {
         return LayoutOutput::from_outer_size(container_border_box);
     }
     let stacking_axis_content_box =
@@ -1556,6 +1568,9 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let mut item_overflow_rect = Rect::ZERO;
     let mut oof_candidates = OofCandidates::new();
     let container_alignment_styles = InBothAbsAxis { horizontal: justify_items, vertical: align_items };
+    // The container's first baseline is taken from the first baselines of its items
+    let item_requested_baselines =
+        if inputs.requested_baselines.first() { RequestedBaselines::FIRST } else { RequestedBaselines::NONE };
     // `normal` self-alignment behaves as `start` in the stacking axis
     // (https://drafts.csswg.org/css-grid-3/#stacking-self-alignment), not as `stretch`
     let normal_as_start = InBothAbsAxis {
@@ -1599,7 +1614,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             },
         };
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
-        let (overflow_contribution, y_position, height, baseline) = align_and_position_item(
+        let (overflow_contribution, y_position, height, baselines) = align_and_position_item(
             tree,
             item.node,
             order as u32,
@@ -1614,15 +1629,65 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             #[cfg(feature = "content_size")]
             &overflow_container,
             &mut item.oof_candidates,
+            run_mode,
+            item_requested_baselines,
         );
         item.y_position = y_position;
         item.height = height;
-        item.baseline = baseline;
+        item.baseline = baselines.first();
 
         #[cfg(feature = "content_size")]
         {
             item_overflow_rect = item_overflow_rect.union(overflow_contribution);
         }
+    }
+
+    // https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment
+    let container_baseline = if contain.suppresses_baseline() || items.is_empty() {
+        None
+    } else if grid_axis == AbstractAxis::Block {
+        // As for a grid: a baseline-aligned item of the first occupied row, or else that row's first item
+        let first_row = items.iter().map(|item| item.row_indexes.start).min().unwrap();
+        let mut first_row_items =
+            document_order.iter().map(|&index| &items[index]).filter(|item| item.row_indexes.start == first_row);
+        let first_item = first_row_items.next().unwrap();
+        let item = if first_item.participates_in_baseline_alignment() {
+            first_item
+        } else {
+            first_row_items.find(|item| item.participates_in_baseline_alignment()).unwrap_or(first_item)
+        };
+        Some(item.y_position + item.baseline.unwrap_or(item.height))
+    } else {
+        // The highest baseline among the items placed first in each track. Only if none of those items has
+        // a baseline is one synthesized from their bottom edges.
+        let mut first_items: Vec<Option<usize>> = Vec::with_capacity(track_count);
+        first_items.resize(track_count, None);
+        for &index in document_order.iter() {
+            let lane = &lane_placements[index];
+            for first_item in &mut first_items[lane.start_track..lane.start_track + lane.span] {
+                if first_item.is_none_or(|first| lane.position < lane_placements[first].position) {
+                    *first_item = Some(index);
+                }
+            }
+        }
+        let mut baseline = f32::INFINITY;
+        let mut synthesized_baseline = f32::INFINITY;
+        for item in first_items.into_iter().flatten().map(|index| &items[index]) {
+            match item.baseline {
+                Some(item_baseline) => baseline = f32_min(baseline, item.y_position + item_baseline),
+                None => synthesized_baseline = f32_min(synthesized_baseline, item.y_position + item.height),
+            }
+        }
+        Some(if baseline.is_finite() { baseline } else { synthesized_baseline })
+    };
+
+    // If the container's size and first baseline have been requested
+    if run_mode == RunMode::ComputeSize {
+        return LayoutOutput::from_sizes_and_baselines(
+            container_border_box,
+            crate::tree::ScrollableOverflow::ZERO,
+            Baselines::from_first(container_baseline),
+        );
     }
 
     // 9. Build detailed grid lanes info and collect hidden and absolutely positioned children
@@ -1782,45 +1847,6 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     };
     #[cfg(not(feature = "content_size"))]
     let scrollable_overflow_rect = crate::tree::ScrollableOverflow::ZERO;
-
-    // https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment
-    let container_baseline = if contain.suppresses_baseline() || items.is_empty() {
-        None
-    } else if grid_axis == AbstractAxis::Block {
-        // As for a grid: a baseline-aligned item of the first occupied row, or else that row's first item
-        let first_row = items.iter().map(|item| item.row_indexes.start).min().unwrap();
-        let mut first_row_items =
-            document_order.iter().map(|&index| &items[index]).filter(|item| item.row_indexes.start == first_row);
-        let first_item = first_row_items.next().unwrap();
-        let item = if first_item.participates_in_baseline_alignment() {
-            first_item
-        } else {
-            first_row_items.find(|item| item.participates_in_baseline_alignment()).unwrap_or(first_item)
-        };
-        Some(item.y_position + item.baseline.unwrap_or(item.height))
-    } else {
-        // The highest baseline among the items placed first in each track. Only if none of those items has
-        // a baseline is one synthesized from their bottom edges.
-        let mut first_items: Vec<Option<usize>> = Vec::with_capacity(track_count);
-        first_items.resize(track_count, None);
-        for &index in document_order.iter() {
-            let lane = &lane_placements[index];
-            for first_item in &mut first_items[lane.start_track..lane.start_track + lane.span] {
-                if first_item.is_none_or(|first| lane.position < lane_placements[first].position) {
-                    *first_item = Some(index);
-                }
-            }
-        }
-        let mut baseline = f32::INFINITY;
-        let mut synthesized_baseline = f32::INFINITY;
-        for item in first_items.into_iter().flatten().map(|index| &items[index]) {
-            match item.baseline {
-                Some(item_baseline) => baseline = f32_min(baseline, item.y_position + item_baseline),
-                None => synthesized_baseline = f32_min(synthesized_baseline, item.y_position + item.height),
-            }
-        }
-        Some(if baseline.is_finite() { baseline } else { synthesized_baseline })
-    };
 
     let mut output = LayoutOutput::from_sizes_and_baselines(
         container_border_box,

@@ -348,4 +348,44 @@ mod baseline {
         assert_eq!(taffy.layout(lanes).unwrap().location.y, 20.0);
         assert_eq!(taffy.layout(sibling).unwrap().location.y, 0.0);
     }
+
+    /// A grid measures its baseline-aligned items rather than laying them out, so a grid lanes item must
+    /// report its baseline when measured too.
+    #[cfg(all(feature = "grid", feature = "grid_lanes"))]
+    #[test]
+    fn grid_lanes_item_baseline_is_used_by_grid_baseline_alignment() {
+        let mut taffy: TaffyTree<BaselineContext> = TaffyTree::new();
+        let mut leaf = |height: f32, baseline_y: Option<f32>| {
+            taffy
+                .new_leaf_with_context(
+                    Style::default(),
+                    BaselineContext { size: Size { width: 20.0, height }, baseline_y },
+                )
+                .unwrap()
+        };
+        let text = leaf(30.0, Some(10.0));
+        let sibling = leaf(50.0, Some(40.0));
+
+        let lanes = taffy
+            .new_with_children(
+                Style { display: Display::GridLanes, grid_template_columns: vec![length(50.0)], ..Default::default() },
+                &[text],
+            )
+            .unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Grid,
+                    grid_template_columns: vec![length(50.0), length(50.0)],
+                    align_items: AlignItems::BASELINE,
+                    ..Default::default()
+                },
+                &[lanes, sibling],
+            )
+            .unwrap();
+        taffy.compute_layout_with_measure(root, Size::MAX_CONTENT, baseline_measure_function).unwrap();
+
+        assert_eq!(taffy.layout(lanes).unwrap().location.y, 30.0);
+        assert_eq!(taffy.layout(sibling).unwrap().location.y, 0.0);
+    }
 }
