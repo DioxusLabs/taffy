@@ -1,0 +1,17 @@
+<test name="grid_template_areas_explicit_grid_size__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-rows="30px" grid-template-columns="20px" grid-template-areas="&quot;a . .&quot; &quot;. . .&quot;" grid-auto-rows="50px" grid-auto-columns="40px">
+      <div box-sizing="content-box" direction="ltr" position="relative" grid-row-start="a" grid-row-end="a" grid-column-start="a" grid-column-end="a"/>
+      <div box-sizing="content-box" direction="ltr" position="relative" width="10px" height="10px" grid-row-start="-1" grid-column-start="-1"/>
+      <div box-sizing="content-box" direction="ltr" position="relative" grid-row-start="-2" grid-column-start="1" grid-column-end="-1"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="140" height="130" resolved-rows="30px 50px 50px" resolved-columns="20px 40px 40px 40px">
+      <node x="0" y="0" width="20" height="30"/>
+      <node x="100" y="80" width="10" height="10"/>
+      <node x="0" y="30" width="100" height="50"/>
+    </node>
+  </expectations>
+</test>

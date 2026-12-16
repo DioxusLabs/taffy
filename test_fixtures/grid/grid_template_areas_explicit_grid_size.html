@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A grid-template-areas template that is larger than grid-template-rows/grid-template-columns defines the size of the explicit grid, including trailing null cells
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template-columns: 20px; grid-template-rows: 30px; grid-auto-columns: 40px; grid-auto-rows: 50px; grid-template-areas: 'a . .' '. . .';">
+  <div style="grid-area: a;"></div>
+  <div style="grid-column: -1; grid-row: -1; width: 10px; height: 10px;"></div>
+  <div style="grid-column: 1 / -1; grid-row: -2;"></div>
+</div>
+
+</body>
+</html>

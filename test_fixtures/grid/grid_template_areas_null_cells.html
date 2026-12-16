@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A grid-template-areas template containing null cells, including runs of multiple dots
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template-columns: 20px 40px 60px; grid-template-rows: 30px 50px; grid-template-areas: '. a ...' 'b a .';">
+  <div style="grid-area: a;"></div>
+  <div style="grid-area: b;"></div>
+  <div></div>
+  <div></div>
+  <div></div>
+</div>
+
+</body>
+</html>

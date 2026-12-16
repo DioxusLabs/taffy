@@ -1,0 +1,17 @@
+<test name="grid_template_areas_implicit_line_names__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="ltr" position="absolute" grid-template-rows="30px 50px 70px" grid-template-columns="20px 40px 60px" grid-template-areas="&quot;a a .&quot; &quot;a a b&quot; &quot;. c b&quot;">
+      <div direction="ltr" position="relative" grid-row-start="a-end" grid-row-end="a-end" grid-column-start="a-start" grid-column-end="b-end"/>
+      <div direction="ltr" position="relative" grid-row-start="a-start" grid-row-end="c-start" grid-column-start="b-start" grid-column-end="b-start"/>
+      <div direction="ltr" position="relative" grid-row-start="b-start" grid-row-end="b-end" grid-column-start="a-end" grid-column-end="c-end"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="120" height="150" resolved-rows="30px 50px 70px" resolved-columns="20px 40px 60px">
+      <node x="0" y="80" width="120" height="70"/>
+      <node x="60" y="0" width="60" height="80"/>
+      <node x="60" y="30" width="60" height="120"/>
+    </node>
+  </expectations>
+</test>
