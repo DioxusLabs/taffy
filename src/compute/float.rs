@@ -98,12 +98,8 @@ pub struct PlacedFloatedBox {
 struct Segment {
     /// The vertical start and end points of the segment
     y: Range<f32>,
-    /// The space taken up by floats on each side
+    /// Only the edges of floats occupying this segment, relative to the BFC.
     insets: FloatInsets,
-    /// Whether a float actually occupies the left (slot 0) / right (slot 1) inset.
-    /// The insets of a segment created for a float are seeded with the float's containing
-    /// block insets on both sides, so a non-zero inset alone does not imply a float.
-    has_float: [bool; 2],
 }
 
 impl Segment {
@@ -119,21 +115,22 @@ impl Segment {
     ) -> bool {
         float_fits_horizontally(floated_box.width, direction, bfc_width, self.insets, cb_insets)
     }
+}
 
-    /// Widen this segment's float insets and occupied sides to cover `other`'s
-    fn union(&mut self, other: &Segment) {
-        self.insets = self.insets.max(other.insets);
-        self.has_float = [self.has_float[0] || other.has_float[0], self.has_float[1] || other.has_float[1]];
+impl FloatInsets {
+    /// A containing block can extend beyond the BFC, so a real float edge can have
+    /// a zero or negative inset. An empty side must leave any such inset unchanged
+    /// when combining segments with `max`.
+    const NO_FLOATS: Self = Self::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
+
+    /// Whether a float occupies horizontal space on this side.
+    fn has_float(self, side: FloatDirection) -> bool {
+        self[side] != f32::NEG_INFINITY
     }
 
-    /// Whether this segment is narrower than `other` on either side: a larger inset, or a float
-    /// on a side where `other` has none. The latter counts even if the inset doesn't grow, since
-    /// `find_bfc_slot` only applies the insets on sides that have a float.
-    fn is_narrower_than(&self, other: &Segment) -> bool {
-        self.insets.left > other.insets.left
-            || self.insets.right > other.insets.right
-            || (self.has_float[0] && !other.has_float[0])
-            || (self.has_float[1] && !other.has_float[1])
+    /// Whether either edge would narrow the space left by `other`.
+    fn narrows(self, other: Self) -> bool {
+        self.left > other.left || self.right > other.right
     }
 }
 
@@ -161,9 +158,9 @@ fn float_fits_horizontally(
     let trail = direction.opposite();
     let x_inset = float_insets[lead].max(cb_insets[lead]);
     let fits_opposite_floats =
-        float_insets[trail] == 0.0 || x_inset + width <= bfc_width - float_insets[trail] + FIT_TOLERANCE;
+        !float_insets.has_float(trail) || x_inset + width <= bfc_width - float_insets[trail] + FIT_TOLERANCE;
     let fits_containing_block =
-        float_insets[lead] == 0.0 || x_inset + width <= bfc_width - cb_insets[trail] + FIT_TOLERANCE;
+        !float_insets.has_float(lead) || x_inset + width <= bfc_width - cb_insets[trail] + FIT_TOLERANCE;
     fits_opposite_floats && fits_containing_block
 }
 
@@ -209,7 +206,7 @@ struct FloatFitter {
 impl FloatFitter {
     /// Create a new `FloatFitter`
     fn new(bfc_width: f32, slot_height: f32, cb_insets: FloatInsets) -> Self {
-        Self { bfc_width, slot_height: slot_height as f64, float_insets: FloatInsets::ZERO, cb_insets }
+        Self { bfc_width, slot_height: slot_height as f64, float_insets: FloatInsets::NO_FLOATS, cb_insets }
     }
 
     // Horizontal fitting
@@ -328,8 +325,7 @@ impl FloatContext {
     /// vertical start and end at exact segment boundaries
     fn subdivide_segment(&mut self, idx: usize, divide_at_y: f32) {
         let old_segment = &mut self.segments[idx];
-        let new_segment =
-            Segment { insets: old_segment.insets, has_float: old_segment.has_float, y: divide_at_y..old_segment.y.end };
+        let new_segment = Segment { insets: old_segment.insets, y: divide_at_y..old_segment.y.end };
         if !old_segment.y.contains(&divide_at_y) || old_segment.y.start == divide_at_y {
             debug_log!("old_segment", dbg:&mut *old_segment);
             debug_log!("divide_at_y", dbg:divide_at_y);
@@ -395,8 +391,6 @@ impl FloatContext {
         direction: FloatDirection,
         clear: Clear,
     ) -> PlacedFloatedBox {
-        let slot = direction as usize;
-
         // Floats (including zero-sized floats) that occupy no segment still constrain the
         // position of later boxes: rule 5 (a float may not be higher than the top of any
         // earlier float) and `clear` (which clears past the bottom of floats on the
@@ -414,16 +408,16 @@ impl FloatContext {
         let hwm = match clear {
             Clear::Left => {
                 let left_end = self.last_placed_floats[0].end;
-                float_start.max(left_end + 1)
+                float_start.max(left_end)
             }
             Clear::Right => {
                 let right_end = self.last_placed_floats[1].end;
-                float_start.max(right_end + 1)
+                float_start.max(right_end)
             }
             Clear::Both => {
                 let left_end = self.last_placed_floats[0].end;
                 let right_end = self.last_placed_floats[1].end;
-                left_end.max(right_end) + 1
+                left_end.max(right_end)
             }
             Clear::None => float_start,
         };
@@ -518,20 +512,18 @@ impl FloatContext {
             // margin.
             let last_y_end = self.segments.last().map(|seg| seg.y.end).unwrap_or(f32::NEG_INFINITY);
             if start_y > last_y_end {
-                self.segments.push(Segment {
-                    y: last_y_end..start_y,
-                    insets: FloatInsets::ZERO,
-                    has_float: [false; 2],
-                });
+                self.segments.push(Segment { y: last_y_end..start_y, insets: FloatInsets::NO_FLOATS });
             }
 
             let start_y = last_y_end.max(start_y);
 
-            let mut insets = containing_block_insets;
-            insets[direction] += floated_box.width;
-            let mut has_float = [false; 2];
-            has_float[slot] = true;
-            self.segments.push(Segment { y: start_y..(start_y + floated_box.height), insets, has_float });
+            // A float whose margin box has no width takes up no horizontal space, so nothing has to avoid it.
+            // It still gets a segment so that it affects `clear` and the placement of later floats.
+            let mut insets = FloatInsets::NO_FLOATS;
+            if floated_box.width > 0.0 {
+                insets[direction] = placed_inset + floated_box.width;
+            }
+            self.segments.push(Segment { y: start_y..(start_y + floated_box.height), insets });
 
             // Update last_placed_float
             let start_idx = self.segments.len() - 1;
@@ -543,7 +535,7 @@ impl FloatContext {
                 width: floated_box.width,
                 height: floated_box.height,
                 y: start_y,
-                x_inset: containing_block_insets[direction],
+                x_inset: placed_inset,
             };
         }
 
@@ -576,8 +568,7 @@ impl FloatContext {
                 let last_y_end = self.segments[self.segments.len() - 1].y.end;
                 let end_y = start_y + floated_box.height;
                 if end_y > last_y_end {
-                    let insets = containing_block_insets;
-                    self.segments.push(Segment { y: last_y_end..end_y, insets, has_float: [false; 2] });
+                    self.segments.push(Segment { y: last_y_end..end_y, insets: FloatInsets::NO_FLOATS });
                 }
                 self.segments.len() - 1
             }
@@ -605,10 +596,12 @@ impl FloatContext {
         };
 
         // Update inset for the range of segments that the float is placed in
-        let placed_inset_plus_width = placed_inset + floated_box.width;
-        for segment in &mut self.segments[start_idx..=end_idx] {
-            segment.insets[direction] = placed_inset_plus_width;
-            segment.has_float[slot] = true;
+        // (a float whose margin box has no width takes up no horizontal space, so it leaves the insets alone)
+        if floated_box.width > 0.0 {
+            let placed_inset_plus_width = placed_inset + floated_box.width;
+            for segment in &mut self.segments[start_idx..=end_idx] {
+                segment.insets[direction] = placed_inset_plus_width;
+            }
         }
 
         // Update last_placed_float
@@ -675,7 +668,7 @@ impl FloatContext {
 
         // The min starting segment index
         let at_least = after.map(|idx| idx + 1).unwrap_or(0);
-        let hwm = at_least.max(self.cleared_segment(clear).map(|idx| idx + 1).unwrap_or(0));
+        let hwm = at_least.max(self.cleared_segment(clear).unwrap_or(0));
 
         let start_idx = self
             .segments
@@ -695,7 +688,7 @@ impl FloatContext {
                 for segment in &self.segments[start_idx + 1..] {
                     if segment.y.start < end_y {
                         insets = insets.max(segment.insets);
-                    } else if segment.insets.left > insets.left || segment.insets.right > insets.right {
+                    } else if segment.insets.narrows(insets) {
                         slot_height = segment.y.start - y;
                         break;
                     }
@@ -712,7 +705,7 @@ impl FloatContext {
             None => ContentSlot {
                 segment_id: None,
                 x: containing_block_insets.left,
-                y: min_y,
+                y: self.segments.last().map(|segment| segment.y.end).unwrap_or(min_y).max(min_y),
                 width: self.available_width - containing_block_insets.left - containing_block_insets.right,
                 height: f32::INFINITY,
             },
@@ -775,7 +768,7 @@ impl FloatContext {
 
         // The min starting segment index
         let at_least = after.map(|idx| idx + 1).unwrap_or(0);
-        let hwm = at_least.max(self.cleared_segment(clear).map(|idx| idx + 1).unwrap_or(0));
+        let hwm = at_least.max(self.cleared_segment(clear).unwrap_or(0));
 
         let start_idx = self
             .segments
@@ -788,37 +781,50 @@ impl FloatContext {
 
                 // Combine the float insets of every segment beside the box's minimum height, then
                 // extend the slot down over any further segments that don't narrow it
-                let mut combined = segment.clone();
+                let mut insets = segment.insets;
                 let mut lower_segments = self.segments[start_idx + 1..].iter().peekable();
                 while let Some(segment) = lower_segments.next_if(|seg| seg.y.start < y + min_height) {
-                    combined.union(segment);
+                    insets = insets.max(segment.insets);
                 }
-                let slot_height = lower_segments
-                    .find(|seg| seg.is_narrower_than(&combined))
-                    .map_or(f32::INFINITY, |seg| seg.y.start - y);
-                let Segment { insets, has_float, .. } = combined;
+                let slot_height =
+                    lower_segments.find(|seg| seg.insets.narrows(insets)).map_or(f32::INFINITY, |seg| seg.y.start - y);
 
                 let lead = match direction {
                     Direction::Ltr => FloatDirection::Left,
                     Direction::Rtl => FloatDirection::Right,
                 };
                 let trail = lead.opposite();
-                let has_lead_float = has_float[lead as usize];
-                let has_trail_float = has_float[trail as usize];
+                let has_lead_float = insets.has_float(lead);
+                let has_trail_float = insets.has_float(trail);
                 let mut fit_insets = FloatInsets::ZERO;
                 let mut stretch_insets = FloatInsets::ZERO;
-                fit_insets[lead] =
-                    if has_lead_float { insets[lead].max(margin_insets[lead]) } else { margin_insets[lead] };
+                // A negative margin on the side without a float does not widen the space beside a float
+                // on the other side: the box stays within the containing block edge there, and moves
+                // below the float if its border box no longer fits
+                fit_insets[lead] = if has_lead_float {
+                    insets[lead].max(margin_insets[lead])
+                } else if has_trail_float {
+                    margin_insets[lead].max(containing_block_insets[lead])
+                } else {
+                    margin_insets[lead]
+                };
                 stretch_insets[lead] = fit_insets[lead];
                 fit_insets[trail] = if has_trail_float {
                     insets[trail].max(containing_block_insets[trail])
+                } else if has_lead_float {
+                    containing_block_insets[trail]
                 } else {
                     // A positive trailing margin may overflow the containing block edge (it does
                     // not affect fit), but a negative one widens the space for the border box
                     margin_insets[trail].min(containing_block_insets[trail])
                 };
-                stretch_insets[trail] =
-                    if has_trail_float { insets[trail].max(margin_insets[trail]) } else { margin_insets[trail] };
+                stretch_insets[trail] = if has_trail_float {
+                    insets[trail].max(margin_insets[trail])
+                } else if has_lead_float {
+                    margin_insets[trail].max(containing_block_insets[trail])
+                } else {
+                    margin_insets[trail]
+                };
                 BfcSlot {
                     segment_id: Some(start_idx),
                     x: fit_insets.left,

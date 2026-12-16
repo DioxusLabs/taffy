@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A float whose inner edge coincides with the BFC edge still blocks an opposing float
+    that would overlap it by 1px.
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flow-root; width: 100px;">
+  <div style="display: block; width: 300px;">
+    <div style="display: block; float: right; width: 200px; height: 30px;"></div>
+    <div style="display: block; float: left; width: 101px; height: 20px;"></div>
+  </div>
+</div>
+
+</body>
+</html>

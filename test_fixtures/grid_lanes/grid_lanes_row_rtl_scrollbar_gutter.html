@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: the scrollbar gutter does not shift items stacking from the right in rtl
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 200px; height: 50px; display: grid-lanes; grid-lanes-direction: row; direction: rtl; overflow-y: scroll; grid-template-rows: 50px; fit-tolerance: 0px;">
+  <div style="width: 40px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

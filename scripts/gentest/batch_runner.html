@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Taffy test generator</title>
+<link rel="stylesheet" href="test_base_style.css">
+<script src="test_helper.js"></script>
+<body>
+<div id="scrollbar-probe" style="position: static; overflow: scroll"></div>
+<span id="test-root" style="visibility: hidden">XXXX</span>
+<script>
+  const fixtureParser = new DOMParser();
+
+  function collectFixture(html) {
+    const runnerBody = document.body;
+    const fixture = fixtureParser.parseFromString(html, "text/html");
+    try {
+      runnerBody.replaceWith(fixture.body);
+      for (const script of document.body.querySelectorAll("script:not([src])")) {
+        new Function(script.textContent)();
+      }
+      return { description: getTestData() };
+    } catch (error) {
+      return { error: String(error) };
+    } finally {
+      document.body.replaceWith(runnerBody);
+    }
+  }
+
+  function collectFixtureBatch(fixtures) {
+    return fixtures.map(collectFixture);
+  }
+</script>
+</body>
+</html>

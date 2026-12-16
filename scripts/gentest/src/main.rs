@@ -18,9 +18,10 @@ use xmlwriter::{Indent, Options, XmlWriter};
 
 /// How long to wait for any single step of test generation before giving up
 ///
-/// This bounds starting ChromeDriver, starting and quitting the browser, and each command sent to
-/// the browser. All of these normally take well under a second.
+/// This bounds starting ChromeDriver, starting and quitting the browser, and collecting each batch.
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+const FIXTURE_BATCH_SIZE: usize = 256;
 
 /// How long to wait for the browser to exit on its own before killing it
 const BROWSER_EXIT_GRACE_PERIOD: Duration = Duration::from_secs(2);
@@ -58,7 +59,7 @@ async fn main() {
     // afterwards regardless of whether doing so succeeded.
     let result = match webdriver.new_session(&chrome.chrome).await {
         Ok(client) => {
-            let result = collect_test_descs(&client, &fixtures).await;
+            let result = collect_test_descs(&client, &root_dir.join("batch_runner.html"), &fixtures).await;
             webdriver.close_session(client).await;
             result
         }
@@ -124,7 +125,9 @@ async fn main() {
             writeln!(&mut mod_file, "mod {} {{", module.display()).unwrap();
         }
 
-        if name.starts_with("grid") {
+        if name.starts_with("grid_lanes") {
+            writeln!(&mut mod_file, r#"#[cfg(feature = "grid_lanes")]"#).unwrap();
+        } else if name.starts_with("grid") {
             writeln!(&mut mod_file, r#"#[cfg(feature = "grid")]"#).unwrap();
         }
         if name.starts_with("balance") {
@@ -256,7 +259,14 @@ impl WebDriver {
         let mut caps = serde_json::map::Map::new();
         let chrome_opts = serde_json::json!({
             "binary": chrome_path,
-            "args": ["--headless", "--no-sandbox", "--disable-gpu", format!("--user-data-dir={}", self.profile_dir.display())],
+            "args": [
+                "--headless",
+                "--no-sandbox",
+                "--disable-gpu",
+                // Grid Lanes (display: grid-lanes) is behind this flag in Chrome 151
+                "--enable-experimental-web-platform-features",
+                format!("--user-data-dir={}", self.profile_dir.display()),
+            ],
         });
         caps.insert("goog:chromeOptions".to_string(), chrome_opts);
 
@@ -416,16 +426,24 @@ fn free_port() -> std::io::Result<u16> {
 /// Collect the layout of every test fixture from the browser
 async fn collect_test_descs(
     client: &Client,
+    runner_path: &Path,
     fixtures: &[(String, PathBuf)],
 ) -> Result<Vec<(String, PathBuf, Value)>, String> {
+    timeout(TIMEOUT, client.goto(&format!("file://{}", runner_path.display())))
+        .await
+        .map_err(|_| format!("timed out loading the batch runner ({})", runner_path.display()))?
+        .map_err(|err| format!("could not load the batch runner ({}): {err}", runner_path.display()))?;
     asserts_non_zero_width_scrollbars(client).await?;
 
     info!("collecting test descriptions");
     let progress = Progress::new(fixtures.len());
     let mut test_descs = Vec::with_capacity(fixtures.len());
-    for (index, (name, fixture_path)) in fixtures.iter().enumerate() {
-        progress.step(index, name);
-        test_descs.push(test_root_element(client, name, fixture_path).await?);
+    for (index, batch) in fixtures.chunks(FIXTURE_BATCH_SIZE).enumerate() {
+        let first = &batch[0].0;
+        let last = &batch[batch.len() - 1].0;
+        let label = format!("{first} to {last}");
+        progress.step(index * FIXTURE_BATCH_SIZE, &label);
+        collect_fixture_batch(client, batch, &label, &mut test_descs).await?;
     }
     progress.finish(&format!("collected {} test descriptions", test_descs.len()));
     Ok(test_descs)
@@ -482,15 +500,16 @@ impl Progress {
 }
 
 async fn asserts_non_zero_width_scrollbars(client: &Client) -> Result<(), String> {
-    // Load minimal test page defined in the string
-    const TEST_PAGE: &str = r#"data:text/html;charset=utf-8,<html><style>::-webkit-scrollbar{ width: 15px; height: 15px; }</style><body><div style="overflow:scroll" /></body></html>"#;
-    client.goto(TEST_PAGE).await.map_err(|err| format!("could not load the scrollbar test page: {err}"))?;
-
-    // Determine the width of the scrollbar
-    let scrollbar_width = client
-        .execute("return document.body.firstChild.clientWidth - document.body.firstChild.offsetWidth;", vec![])
-        .await
-        .map_err(|err| format!("could not determine the width of scrollbars: {err}"))?;
+    let scrollbar_width = timeout(
+        TIMEOUT,
+        client.execute(
+            "const probe = document.getElementById('scrollbar-probe'); return probe.offsetWidth - probe.clientWidth;",
+            vec![],
+        ),
+    )
+    .await
+    .map_err(|_| "timed out determining the width of scrollbars".to_string())?
+    .map_err(|err| format!("could not determine the width of scrollbars: {err}"))?;
     let scrollbar_width =
         scrollbar_width.as_f64().ok_or_else(|| format!("unexpected scrollbar width: {scrollbar_width}"))?;
 
@@ -504,53 +523,43 @@ async fn asserts_non_zero_width_scrollbars(client: &Client) -> Result<(), String
     Ok(())
 }
 
-async fn test_root_element(
+async fn collect_fixture_batch(
     client: &Client,
-    name: &str,
-    fixture_path: &Path,
-) -> Result<(String, PathBuf, Value), String> {
-    let url = format!("file://{}", fixture_path.display());
+    batch: &[(String, PathBuf)],
+    label: &str,
+    test_descs: &mut Vec<(String, PathBuf, Value)>,
+) -> Result<(), String> {
+    let html = batch
+        .iter()
+        .map(|(name, path)| {
+            fs::read_to_string(path)
+                .map_err(|err| format!("could not read the test fixture {name} ({}): {err}", path.display()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let result = timeout(
+        TIMEOUT + Duration::from_secs(1),
+        client.execute("return collectFixtureBatch(arguments[0]);", vec![serde_json::json!(html)]),
+    )
+    .await
+    .map_err(|_| format!("timed out collecting test fixtures {label}"))?
+    .map_err(|err| format!("could not collect test fixtures {label}: {err}"))?;
 
-    // The browser occasionally stops responding to a command entirely, so time each command out
-    // rather than waiting forever. A fixture normally takes a few milliseconds.
-    timeout(TIMEOUT, client.goto(&url))
-        .await
-        .map_err(|_| format!("timed out loading the test fixture {name} ({})", fixture_path.display()))?
-        .map_err(|err| format!("could not load the test fixture {name}: {err}"))?;
+    let results = result.as_array().ok_or_else(|| format!("unexpected batch result for {label}: {result}"))?;
+    if results.len() != batch.len() {
+        return Err(format!("expected {} results for {label}, got {}", batch.len(), results.len()));
+    }
 
-    // Navigation can occasionally return before the document is fully loaded, in which case the
-    // test helper script and stylesheet may not have been applied yet. Wait for the load event
-    // (after which stylesheets are guaranteed to be applied) before reading anything back.
-    const AWAIT_LOAD: &str = "
-        const done = arguments[arguments.length - 1];
-        if (document.readyState === 'complete') { done(); } else { addEventListener('load', done); }
-    ";
-    timeout(TIMEOUT, client.execute_async(AWAIT_LOAD, vec![]))
-        .await
-        .map_err(|_| format!("timed out waiting for the test fixture {name} to finish loading"))?
-        .map_err(|err| format!("could not wait for the test fixture {name} to finish loading: {err}"))?;
-
-    // Retry a few times as a backstop in case anything is still not ready
-    let mut attempts = 0;
-    let description = loop {
-        let result = timeout(TIMEOUT, client.execute("return getTestData()", vec![]))
-            .await
-            .map_err(|_| format!("timed out running getTestData() for {name}"))?;
-        match result {
-            Ok(description) => break description,
-            Err(err) if attempts < 3 => {
-                attempts += 1;
-                warn!("getTestData() failed for {name} (attempt {attempts}): {err}");
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-            Err(err) => return Err(format!("getTestData() failed for {name}: {err}")),
+    for ((name, path), result) in batch.iter().zip(results) {
+        if let Some(error) = result["error"].as_str() {
+            return Err(format!("could not collect the test fixture {name} ({}): {error}", path.display()));
         }
-    };
-    let description_string =
-        description.as_str().ok_or_else(|| format!("unexpected test data for {name}: {description}"))?;
-    let description =
-        serde_json::from_str(description_string).map_err(|err| format!("invalid test data for {name}: {err}"))?;
-    Ok((name.to_string(), fixture_path.to_path_buf(), description))
+        let description =
+            result["description"].as_str().ok_or_else(|| format!("unexpected test data for {name}: {result}"))?;
+        let description =
+            serde_json::from_str(description).map_err(|err| format!("invalid test data for {name}: {err}"))?;
+        test_descs.push((name.clone(), path.clone(), description));
+    }
+    Ok(())
 }
 
 fn generate_test(name: impl AsRef<str>, description: &Value) -> String {
@@ -718,6 +727,12 @@ fn generate_node(w: &mut XmlWriter, node: &Value) {
     maybe_write(w, "right", get_dim_attr(&style["inset"]["right"], None));
 
     maybe_write(w, "grid-auto-flow", serialize_grid_auto_flow(&style["gridAutoFlow"]));
+    maybe_write(w, "grid-lanes-direction", get_str_attr(&style["gridLanesDirection"], None));
+    maybe_write(
+        w,
+        "fit-tolerance",
+        get_str_attr(&style["fitTolerance"], None).or_else(|| get_str_attr(&style["flowTolerance"], None)),
+    );
     maybe_write(w, "grid-template-rows", get_str_attr(&style["gridTemplateRows"], None));
     maybe_write(w, "grid-template-columns", get_str_attr(&style["gridTemplateColumns"], None));
     maybe_write(w, "grid-auto-rows", serialize_array(&style["gridAutoRows"], ' ', serialize_track_definition));

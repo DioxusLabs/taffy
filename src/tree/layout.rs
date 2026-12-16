@@ -827,6 +827,9 @@ pub enum DetailedLayoutInfo<S: CheapCloneStr = DefaultCheapStr> {
     /// Enum variant for [`DetailedGridInfo`](crate::compute::grid::DetailedGridInfo)
     #[cfg(feature = "grid")]
     Grid(crate::util::sys::Box<crate::compute::grid::DetailedGridInfo<S>>),
+    /// Enum variant for [`DetailedGridLanesInfo`](crate::compute::grid::DetailedGridLanesInfo)
+    #[cfg(feature = "grid_lanes")]
+    GridLanes(crate::util::sys::Box<crate::compute::grid::DetailedGridLanesInfo<S>>),
     /// For node that hasn't had any detailed information yet
     None,
     /// Unused variant which exists only to consume the `S` type parameter when no variant

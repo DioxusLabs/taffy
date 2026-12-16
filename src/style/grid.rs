@@ -222,6 +222,20 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.grid_auto_flow
     }
 
+    /// Which axis of a grid lanes container has tracks (the other axis is the stacking axis)
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        Style::<Self::CustomIdent>::DEFAULT.grid_lanes_direction
+    }
+
+    /// The tie threshold for grid lanes auto-placement
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        Style::<Self::CustomIdent>::DEFAULT.fit_tolerance
+    }
+
     /// How large should the gaps between items in a grid or flex container be?
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
@@ -389,6 +403,143 @@ impl GridAutoFlow {
         }
     }
 }
+
+/// Controls which axis of a grid lanes container has grid tracks. Items are stacked along the other
+/// ("stacking") axis.
+///
+/// Defaults to [`GridLanesDirection::Normal`]
+///
+/// Tentative name and values: <https://github.com/w3c/csswg-drafts/issues/12803>
+#[cfg(feature = "grid_lanes")]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum GridLanesDirection {
+    /// Row tracks if `grid-template-columns` is `none` and `grid-template-rows` is not, else column tracks
+    ///
+    /// <https://drafts.csswg.org/css-grid-3/#grid-lanes-orientation>
+    #[default]
+    Normal,
+    /// Row tracks (from `grid-template-rows`); items stack along the inline axis
+    Row,
+    /// Column tracks (from `grid-template-columns`); items stack along the block axis
+    Column,
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+crate::util::parse::impl_parse_for_keyword_enum!(GridLanesDirection,
+    "normal" => Normal,
+    "row" => Row,
+    "column" => Column,
+);
+
+/// The tie threshold for grid lanes auto-placement (`fit-tolerance`).
+///
+/// Tracks whose running position is within this threshold of the shortest track are considered tied,
+/// so the placement cursor picks the first qualifying track at or after the cursor instead of
+/// backtracking for tiny differences.
+///
+/// CSS `normal` (`1em`) must be resolved by the style source since Taffy has no font size;
+/// `infinite` is represented by [`FitTolerance::INFINITE`].
+///
+/// Spec: <https://drafts.csswg.org/css-grid-3/#fit-tolerance>
+#[cfg(feature = "grid_lanes")]
+#[repr(transparent)]
+#[derive(Copy, Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct FitTolerance(pub LengthPercentage);
+
+#[cfg(feature = "grid_lanes")]
+impl FitTolerance {
+    /// Zero tie threshold (only exact ties are considered equal)
+    pub const ZERO: Self = Self(LengthPercentage::ZERO);
+
+    /// Infinite tie threshold (`fit-tolerance: infinite`), placing items strictly in cursor order
+    pub const INFINITE: Self = Self(LengthPercentage::length(f32::INFINITY));
+
+    /// An absolute length tie threshold
+    #[inline(always)]
+    pub const fn length(val: f32) -> Self {
+        Self(LengthPercentage::length(val))
+    }
+
+    /// A percentage tie threshold relative to the grid-axis content box (in `[0.0, 1.0]`)
+    #[inline(always)]
+    pub const fn percent(val: f32) -> Self {
+        Self(LengthPercentage::percent(val))
+    }
+
+    /// A `calc()` tie threshold
+    #[inline(always)]
+    #[cfg(feature = "calc")]
+    pub fn calc(handle: CalcHandle) -> Self {
+        Self(LengthPercentage::calc(handle))
+    }
+
+    /// Returns the underlying [`LengthPercentage`]
+    #[inline(always)]
+    pub const fn into_length_percentage(self) -> LengthPercentage {
+        self.0
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl Default for FitTolerance {
+    #[inline(always)]
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl TaffyZero for FitTolerance {
+    const ZERO: Self = Self::ZERO;
+}
+
+#[cfg(feature = "grid_lanes")]
+impl FromLength for FitTolerance {
+    #[inline(always)]
+    fn from_length<Input: Into<f64> + Copy>(value: Input) -> Self {
+        Self(LengthPercentage::from_length(value))
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl FromPercent for FitTolerance {
+    #[inline(always)]
+    fn from_percent<Input: Into<f64> + Copy>(value: Input) -> Self {
+        Self(LengthPercentage::from_percent(value))
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl From<LengthPercentage> for FitTolerance {
+    #[inline(always)]
+    fn from(value: LengthPercentage) -> Self {
+        Self(value)
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl From<FitTolerance> for LengthPercentage {
+    #[inline(always)]
+    fn from(value: FitTolerance) -> Self {
+        value.0
+    }
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+impl FromCss for FitTolerance {
+    fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
+        if parser.try_parse(|p| p.expect_ident_matching("infinite")).is_ok() {
+            return Ok(Self::INFINITE);
+        }
+        LengthPercentage::from_css(parser).map(Self)
+    }
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+from_str_from_css!(FitTolerance);
 
 /// A grid line placement specification which is generic over the coordinate system that it uses to define
 /// grid line positions.
@@ -1898,6 +2049,18 @@ mod tests {
             line_names: Vec::new(),
         };
         assert_eq!((&repetition).track_count(), u16::MAX);
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn fit_tolerance_parser() {
+        assert_eq!("infinite".parse::<FitTolerance>().unwrap(), FitTolerance::INFINITE);
+        assert_eq!("INFINITE".parse::<FitTolerance>().unwrap(), FitTolerance::INFINITE);
+        assert_eq!("15px".parse::<FitTolerance>().unwrap(), FitTolerance::length(15.0));
+        assert_eq!("25%".parse::<FitTolerance>().unwrap(), FitTolerance::percent(0.25));
+        assert!("normal".parse::<FitTolerance>().is_err());
+        assert!("infinite 10px".parse::<FitTolerance>().is_err());
+        assert!("infinite".parse::<LengthPercentage>().is_err());
     }
 }
 

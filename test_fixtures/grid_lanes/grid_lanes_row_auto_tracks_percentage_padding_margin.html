@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: auto row tracks resolve percentage padding and margins against the definite width
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 200px; display: grid-lanes; grid-lanes-direction: row; grid-template-rows: auto; fit-tolerance: 0px;">
+  <div style="box-sizing: content-box; padding-top: 10%; margin-top: 10%; width: 50px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

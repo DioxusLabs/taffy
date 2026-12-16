@@ -1,0 +1,11 @@
+<test name="grid_lanes_intrinsic_auto_repeat_no_items__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <text display="grid-lanes" direction="ltr" position="absolute" width="20px" height="10px" fit-tolerance="0px" grid-template-columns="repeat(auto-fill, auto)">
+      
+    </text>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="20" height="10"/>
+  </expectations>
+</test>

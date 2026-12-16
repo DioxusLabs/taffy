@@ -32,6 +32,7 @@ fn display(value: t::Display) -> c::Display {
         t::Display::FlowRoot => c::Display::FlowRoot,
         t::Display::Flex => c::Display::Flex,
         t::Display::Grid => c::Display::Grid,
+        t::Display::GridLanes => panic!("Cephal does not support CSS Grid Lanes layout"),
         t::Display::None => c::Display::None,
     }
 }

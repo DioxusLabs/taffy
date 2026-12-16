@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: the container baseline in the grid axis comes from the baseline-aligned items of the first row
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flex; align-items: baseline; width: 200px; height: 120px;">
+  <div style="display: grid-lanes; grid-lanes-direction: row; grid-template-rows: 60px 60px;">
+    <div style="display: grid; width: 30px; align-self: baseline; padding-top: 40px;">
+      <div style="height: 10px;"></div>
+    </div>
+    <div style="display: grid; width: 30px; padding-top: 15px;">
+      <div style="height: 10px;"></div>
+    </div>
+    <div style="display: grid; width: 30px; align-self: baseline; padding-top: 25px;">
+      <div style="height: 10px;"></div>
+    </div>
+  </div>
+  <div style="width: 10px; height: 10px;"></div>
+</div>
+
+</body>
+</html>

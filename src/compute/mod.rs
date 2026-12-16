@@ -49,6 +49,9 @@ pub use self::flexbox::compute_flexbox_layout;
 #[cfg(feature = "grid")]
 pub use self::grid::compute_grid_layout;
 
+#[cfg(feature = "grid_lanes")]
+pub use self::grid::compute_grid_lanes_layout;
+
 #[cfg(feature = "float_layout")]
 pub use self::block::FloatMark;
 #[cfg(feature = "float_layout")]
@@ -491,6 +494,8 @@ pub mod detailed_info {
     pub use super::grid::{
         DetailedGridInfo, DetailedGridItemsInfo, DetailedGridTracksInfo, GridLineNames, GridLineNamesIter,
     };
+    #[cfg(feature = "grid_lanes")]
+    pub use super::grid::{DetailedGridLanesInfo, DetailedGridLanesItemInfo};
 }
 
 #[cfg(test)]

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: fr rows whose flex factors sum to less than one are resized against the container's resolved height
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: 100px; display: grid-lanes; grid-lanes-direction: row; grid-template-rows: minmax(0, 0.4fr) minmax(0, 0.4fr);">
+  <div style="grid-row: 2; width: 100px; height: 100px;"></div>
+</div>
+
+</body>
+</html>

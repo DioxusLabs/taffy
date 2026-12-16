@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: an empty container with no explicit tracks creates no implicit track
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: max-content; display: grid-lanes; grid-auto-columns: 80px; fit-tolerance: 0px;">
+  <div style="display: none; width: 40px; height: 20px;"></div>
+</div>
+
+</body>
+</html>
