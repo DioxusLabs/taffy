@@ -21628,6 +21628,26 @@ mod float {
     }
 
     #[test]
+    fn float_bfc_clear_directly_below_cleared_float__border_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_clear_directly_below_cleared_float__border_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_clear_directly_below_cleared_float__content_box_ltr() {
+        crate::run_xml_test("float", "float_bfc_clear_directly_below_cleared_float__content_box_ltr");
+    }
+
+    #[test]
+    fn float_bfc_clear_directly_below_cleared_float__border_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_clear_directly_below_cleared_float__border_box_rtl");
+    }
+
+    #[test]
+    fn float_bfc_clear_directly_below_cleared_float__content_box_rtl() {
+        crate::run_xml_test("float", "float_bfc_clear_directly_below_cleared_float__content_box_rtl");
+    }
+
+    #[test]
     fn float_bfc_large_negative_margin_moves_below_float__border_box_ltr() {
         crate::run_xml_test("float", "float_bfc_large_negative_margin_moves_below_float__border_box_ltr");
     }

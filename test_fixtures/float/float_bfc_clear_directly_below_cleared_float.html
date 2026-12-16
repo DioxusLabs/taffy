@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A block formatting context root with clear is placed directly below the float it clears when it
+    fits there, not below the next float. Reduced from WPT css/CSS2/floats/zero-space-between-floats-003.html
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flow-root; width: 200px;">
+  <div style="display: block; float: left; width: 100px; height: 100px;"></div>
+  <div style="display: block; float: right; width: 100px; height: 100px;"></div>
+  <div style="display: block; float: right; width: 100%; height: 100px;"></div>
+  <div style="display: flow-root; clear: left; width: 0px; height: 10px;"></div>
+</div>
+
+</body>
+</html>
