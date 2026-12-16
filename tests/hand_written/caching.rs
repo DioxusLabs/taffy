@@ -251,4 +251,34 @@ mod caching {
         assert_eq!(taffy.layout(leaf).unwrap().size.width, 300.0);
         assert_eq!(taffy.get_node_context_mut(leaf).unwrap().count, 1);
     }
+
+    /// Flexible tracks in a definite-width grid lanes container are sized from the items' minimum and
+    /// min-content contributions only, so the items must not be measured for their max-content contribution.
+    /// (Without that short-circuit the leaf is measured 4 times)
+    #[test]
+    #[cfg(feature = "grid_lanes")]
+    fn measure_count_grid_lanes_item_in_definite_flexible_tracks() {
+        let mut taffy = new_test_tree();
+
+        let text = TestNodeContext::ahem_text(
+            "HH\u{200B}HH\u{200B}HH\u{200B}HH".to_string(),
+            taffy_test_helpers::WritingMode::Horizontal,
+        );
+        let leaf = taffy.new_leaf_with_context(Style::default(), text).unwrap();
+        let lanes = taffy
+            .new_with_children(
+                Style {
+                    display: Display::GridLanes,
+                    size: Size { width: length(100.0), height: auto() },
+                    grid_template_columns: vec![fr(1.0), fr(1.0)],
+                    ..Default::default()
+                },
+                &[leaf],
+            )
+            .unwrap();
+
+        taffy.compute_layout_with_measure(lanes, Size::MAX_CONTENT, test_measure_function).unwrap();
+        assert_eq!(taffy.layout(leaf).unwrap().size, Size { width: 50.0, height: 20.0 });
+        assert_eq!(taffy.get_node_context_mut(leaf).unwrap().count, 3);
+    }
 }
