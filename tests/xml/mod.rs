@@ -6114,6 +6114,86 @@ mod blockflex {
     }
 
     #[test]
+    fn blockflex_column_grow_margin_min_height_item__border_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_margin_min_height_item__border_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_grow_margin_min_height_item__content_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_margin_min_height_item__content_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_grow_margin_min_height_item__border_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_margin_min_height_item__border_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_grow_margin_min_height_item__content_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_margin_min_height_item__content_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_grow_min_height_item__border_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_min_height_item__border_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_grow_min_height_item__content_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_min_height_item__content_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_grow_min_height_item__border_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_min_height_item__border_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_grow_min_height_item__content_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_grow_min_height_item__content_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_max_height_item__border_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_max_height_item__border_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_max_height_item__content_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_max_height_item__content_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_max_height_item__border_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_max_height_item__border_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_max_height_item__content_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_max_height_item__content_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_min_height_item__border_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_min_height_item__border_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_min_height_item__content_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_column_min_height_item__content_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_column_min_height_item__border_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_min_height_item__border_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_column_min_height_item__content_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_column_min_height_item__content_box_rtl");
+    }
+
+    #[test]
     fn blockflex_flex_in_block__border_box_ltr() {
         crate::run_xml_test("blockflex", "blockflex_flex_in_block__border_box_ltr");
     }
@@ -6323,6 +6403,26 @@ mod blockflex {
     #[test]
     fn blockflex_percentage_height_in_unstretched_flex_item__content_box_rtl() {
         crate::run_xml_test("blockflex", "blockflex_percentage_height_in_unstretched_flex_item__content_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_row_min_height_max_height_items__border_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_row_min_height_max_height_items__border_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_row_min_height_max_height_items__content_box_ltr() {
+        crate::run_xml_test("blockflex", "blockflex_row_min_height_max_height_items__content_box_ltr");
+    }
+
+    #[test]
+    fn blockflex_row_min_height_max_height_items__border_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_row_min_height_max_height_items__border_box_rtl");
+    }
+
+    #[test]
+    fn blockflex_row_min_height_max_height_items__content_box_rtl() {
+        crate::run_xml_test("blockflex", "blockflex_row_min_height_max_height_items__content_box_rtl");
     }
 }
 
