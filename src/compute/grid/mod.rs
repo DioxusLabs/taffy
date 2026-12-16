@@ -751,7 +751,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             item.node,
             index as u32,
             grid_area,
-            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
+            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top }.map(Some),
             container_alignment_styles,
             InBothAbsAxis { horizontal: false, vertical: false },
             item.baseline_shim,

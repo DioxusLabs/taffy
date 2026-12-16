@@ -236,6 +236,19 @@ fn grid_axis_area(grid_axis_tracks: &[GridTrack], start: usize, span: usize, rev
     }
 }
 
+/// Whether the size that an item contributes to a horizontal stacking axis depends on the container's width
+fn inline_size_uses_percentage(item: &GridItem) -> bool {
+    item.size.width.into_raw().uses_percentage()
+        || item.min_size.width.into_raw().uses_percentage()
+        || item.max_size.width.into_raw().uses_percentage()
+        || [item.margin.left, item.margin.right, item.margin.top, item.margin.bottom]
+            .iter()
+            .any(|margin| margin.into_raw().uses_percentage())
+        || [item.padding.left, item.padding.right, item.padding.top, item.padding.bottom]
+            .iter()
+            .any(|padding| padding.into_raw().uses_percentage())
+}
+
 /// Point an auto-placed item at the `span` grid-axis tracks starting at `start`
 fn set_item_grid_axis_lines(
     item: &mut GridItem,
@@ -1422,138 +1435,169 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     // 6. Place items along the stacking axis
     // Each item is measured as it is placed: https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm
     let tie_threshold = fit_tolerance.resolve_or_zero(Some(grid_axis_content_box), |val, basis| tree.calc(val, basis));
-    let stacking_gap =
-        stacking_gap_style.resolve_or_zero(inner_node_size.get(stacking_axis), |val, basis| tree.calc(val, basis));
     let grid_axis_reversed = grid_axis == AbstractAxis::Inline && direction.is_rtl();
     let mut track_states: Vec<TrackState> = Vec::with_capacity(track_count);
-    track_states.resize_with(track_count, || TrackState {
-        running_position: 0.0,
-        last_item: None,
-        skipped: Vec::new(),
-        largest_skipped: Vec::new(),
-    });
-    let mut cursor: usize = 0;
-    let mut stacking_range_end: f32 = 0.0;
     let mut dense_openings: Vec<(usize, f32)> = Vec::new();
     let mut span_positions: Vec<(usize, f32)> = Vec::new();
     let mut span_window: Vec<usize> = Vec::new();
     let mut lane_placements: Vec<LanePlacement> = Vec::with_capacity(items.len());
-    lane_placements.resize(
-        items.len(),
-        LanePlacement { start_track: 0, span: 0, position: 0.0, outer_size: 0.0, alignment_space: f32::INFINITY },
-    );
     // Items are placed in document order (the definite-first order of `items` only serves track sizing)
     let mut document_order: Vec<usize> = (0..items.len()).collect();
     document_order.sort_unstable_by_key(|&index| items[index].source_order);
-    for &index in document_order.iter() {
-        let item = &mut items[index];
-        let is_definite = index < definite_count;
-        let indexes = item.placement_indexes(grid_axis);
-        let span = ((indexes.end - indexes.start) / 2) as usize;
-        let mut start_track = if is_definite {
-            (indexes.start / 2) as usize
-        } else {
-            // Candidate start lines are those within the tie threshold of the lowest running position
-            // whose tracks are not collapsed; the first candidate at or after the cursor wins,
-            // otherwise the first candidate.
-            uncollapsed_span_positions(&track_states, &grid_axis_tracks, span, &mut span_positions, &mut span_window);
-            let lowest = span_positions.iter().map(|&(_, position)| position).fold(f32::INFINITY, f32_min);
-            let mut candidates = span_positions
-                .iter()
-                .filter(|&&(_, position)| position <= lowest + tie_threshold)
-                .map(|&(start, _)| start);
-            let first_candidate = candidates.next().unwrap_or(0);
-            let start = if first_candidate >= cursor {
-                first_candidate
+    // Percentages that resolve against the container's width are treated as `auto` while that width is being
+    // determined from the items, and then resolve against it. So if any item has such a percentage, the items
+    // are placed a second time once a horizontal stacking axis has been sized. (A percentage of an indefinite
+    // height stays `auto`.)
+    let stacking_axis_size_was_indefinite = inner_node_size.get(stacking_axis).is_none();
+    let mut resolved_container_size: Option<(Size<f32>, f32)> = None;
+    let (stacking_range_end, container_border_box, stacking_axis_content_box) = loop {
+        let stacking_gap =
+            stacking_gap_style.resolve_or_zero(inner_node_size.get(stacking_axis), |val, basis| tree.calc(val, basis));
+        track_states.clear();
+        track_states.resize_with(track_count, || TrackState {
+            running_position: 0.0,
+            last_item: None,
+            skipped: Vec::new(),
+            largest_skipped: Vec::new(),
+        });
+        dense_openings.clear();
+        lane_placements.clear();
+        lane_placements.resize(
+            items.len(),
+            LanePlacement { start_track: 0, span: 0, position: 0.0, outer_size: 0.0, alignment_space: f32::INFINITY },
+        );
+        let mut cursor: usize = 0;
+        let mut stacking_range_end: f32 = 0.0;
+        for &index in document_order.iter() {
+            let item = &mut items[index];
+            let is_definite = index < definite_count;
+            let indexes = item.placement_indexes(grid_axis);
+            let span = ((indexes.end - indexes.start) / 2) as usize;
+            let mut start_track = if is_definite {
+                (indexes.start / 2) as usize
             } else {
-                candidates.find(|&start| start >= cursor).unwrap_or(first_candidate)
+                // Candidate start lines are those within the tie threshold of the lowest running position
+                // whose tracks are not collapsed; the first candidate at or after the cursor wins,
+                // otherwise the first candidate.
+                uncollapsed_span_positions(
+                    &track_states,
+                    &grid_axis_tracks,
+                    span,
+                    &mut span_positions,
+                    &mut span_window,
+                );
+                let lowest = span_positions.iter().map(|&(_, position)| position).fold(f32::INFINITY, f32_min);
+                let mut candidates = span_positions
+                    .iter()
+                    .filter(|&&(_, position)| position <= lowest + tie_threshold)
+                    .map(|&(start, _)| start);
+                let first_candidate = candidates.next().unwrap_or(0);
+                let start = if first_candidate >= cursor {
+                    first_candidate
+                } else {
+                    candidates.find(|&start| start >= cursor).unwrap_or(first_candidate)
+                };
+                set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, start, span);
+                start
             };
-            set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, start, span);
-            start
-        };
-        let mut position = max_running_position(&track_states, start_track, span);
+            let mut position = max_running_position(&track_states, start_track, span);
 
-        // The item's containing block is its grid area in the grid axis and the container's content box in the stacking axis
-        let mut grid_area_size = inner_node_size;
-        let grid_axis_area = grid_axis_area(&grid_axis_tracks, start_track, span, grid_axis_reversed);
-        grid_area_size.set(grid_axis, Some(grid_axis_area.end - grid_axis_area.start));
-        let margins = item.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-        let margin_box_size = item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
-            + margins.get(stacking_axis);
-        let outer_size = f32_max(0.0, margin_box_size);
-        // A negative margin box eats into the gap that follows it, as in Chrome. (The spec floors the outer
-        // size at zero before adding the gap.)
-        let extent = f32_max(0.0, margin_box_size + stacking_gap);
+            // The item's containing block is its grid area in the grid axis and the container's content box in the stacking axis
+            let mut grid_area_size = inner_node_size;
+            let grid_axis_area = grid_axis_area(&grid_axis_tracks, start_track, span, grid_axis_reversed);
+            grid_area_size.set(grid_axis, Some(grid_axis_area.end - grid_axis_area.start));
+            let margins = item.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
+            let margin_box_size = item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
+                + margins.get(stacking_axis);
+            let outer_size = f32_max(0.0, margin_box_size);
+            // A negative margin box eats into the gap that follows it, as in Chrome. (The spec floors the outer
+            // size at zero before adding the gap.)
+            let extent = f32_max(0.0, margin_box_size + stacking_gap);
 
-        // Dense packing backfills a skipped space of the same track size instead, leaving the cursor as it
-        // was while updating any open-end track's running position (step 4 of
-        // https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm)
-        let backfill = if dense {
-            find_dense_placement(
-                &track_states,
-                &grid_axis_tracks,
-                start_track,
-                span,
-                is_definite,
-                extent,
-                position,
-                tie_threshold,
-                &mut dense_openings,
-            )
-        } else {
-            None
-        };
-        let mut alignment_space = f32::INFINITY;
-        match backfill {
-            Some((dense_start, dense_position)) => {
-                if dense_start != start_track {
-                    set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, dense_start, span);
-                }
-                for track in &mut track_states[dense_start..dense_start + span] {
-                    match track.occupy(dense_position, extent, index) {
-                        OccupyOutcome::Skipped { item_above, below_end } => {
-                            close_alignment_space(&mut lane_placements, item_above, dense_position, stacking_gap);
-                            let space = below_end.map_or(0.0, |end| end - stacking_gap - (dense_position + outer_size));
-                            alignment_space = f32_min(alignment_space, space);
-                        }
-                        OccupyOutcome::OpenEnd { item_above } => {
-                            close_alignment_space(&mut lane_placements, item_above, dense_position, stacking_gap);
+            // Dense packing backfills a skipped space of the same track size instead, leaving the cursor as it
+            // was while updating any open-end track's running position (step 4 of
+            // https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm)
+            let backfill = if dense {
+                find_dense_placement(
+                    &track_states,
+                    &grid_axis_tracks,
+                    start_track,
+                    span,
+                    is_definite,
+                    extent,
+                    position,
+                    tie_threshold,
+                    &mut dense_openings,
+                )
+            } else {
+                None
+            };
+            let mut alignment_space = f32::INFINITY;
+            match backfill {
+                Some((dense_start, dense_position)) => {
+                    if dense_start != start_track {
+                        set_item_grid_axis_lines(item, grid_axis, grid_axis_counts, dense_start, span);
+                    }
+                    for track in &mut track_states[dense_start..dense_start + span] {
+                        match track.occupy(dense_position, extent, index) {
+                            OccupyOutcome::Skipped { item_above, below_end } => {
+                                close_alignment_space(&mut lane_placements, item_above, dense_position, stacking_gap);
+                                let space =
+                                    below_end.map_or(0.0, |end| end - stacking_gap - (dense_position + outer_size));
+                                alignment_space = f32_min(alignment_space, space);
+                            }
+                            OccupyOutcome::OpenEnd { item_above } => {
+                                close_alignment_space(&mut lane_placements, item_above, dense_position, stacking_gap);
+                            }
                         }
                     }
+                    start_track = dense_start;
+                    position = dense_position;
                 }
-                start_track = dense_start;
-                position = dense_position;
+                None => {
+                    if !is_definite {
+                        cursor = start_track + span;
+                    }
+                    let new_position = position + extent;
+                    for track in &mut track_states[start_track..start_track + span] {
+                        let previous = track.place(position, new_position, index, dense);
+                        close_alignment_space(&mut lane_placements, previous, position, stacking_gap);
+                    }
+                }
             }
-            None => {
-                if !is_definite {
-                    cursor = start_track + span;
-                }
-                let new_position = position + extent;
-                for track in &mut track_states[start_track..start_track + span] {
-                    let previous = track.place(position, new_position, index, dense);
-                    close_alignment_space(&mut lane_placements, previous, position, stacking_gap);
-                }
-            }
+            stacking_range_end = f32_max(stacking_range_end, position + outer_size);
+            lane_placements[index] = LanePlacement { start_track, span, position, outer_size, alignment_space };
         }
-        stacking_range_end = f32_max(stacking_range_end, position + outer_size);
-        lane_placements[index] = LanePlacement { start_track, span, position, outer_size, alignment_space };
-    }
 
-    // 7. Resolve the container's stacking-axis size
-    // When indefinite, this is the stacking range: https://drafts.csswg.org/css-grid-3/#intrinsic-sizes
-    let stacking_axis_border_box = resolved_style_size
-        .get(stacking_axis)
-        .unwrap_or(stacking_range_end + content_box_inset.grid_axis_sum(stacking_axis.as_abs_naive()))
-        .maybe_clamp(min_size.get(stacking_axis), max_size.get(stacking_axis))
-        .max(padding_border_size.get(stacking_axis));
-    let mut container_border_box = Size::ZERO;
-    container_border_box.set(grid_axis, grid_axis_border_box);
-    container_border_box.set(stacking_axis, stacking_axis_border_box);
-    if run_mode == RunMode::ComputeSize {
-        return LayoutOutput::from_outer_size(container_border_box);
-    }
-    let stacking_axis_content_box =
-        f32_max(0.0, stacking_axis_border_box - content_box_inset.grid_axis_sum(stacking_axis.as_abs_naive()));
+        if let Some((container_border_box, stacking_axis_content_box)) = resolved_container_size {
+            break (stacking_range_end, container_border_box, stacking_axis_content_box);
+        }
+
+        // 7. Resolve the container's stacking-axis size
+        // When indefinite, this is the stacking range: https://drafts.csswg.org/css-grid-3/#intrinsic-sizes
+        let stacking_axis_border_box = resolved_style_size
+            .get(stacking_axis)
+            .unwrap_or(stacking_range_end + content_box_inset.grid_axis_sum(stacking_axis.as_abs_naive()))
+            .maybe_clamp(min_size.get(stacking_axis), max_size.get(stacking_axis))
+            .max(padding_border_size.get(stacking_axis));
+        let mut container_border_box = Size::ZERO;
+        container_border_box.set(grid_axis, grid_axis_border_box);
+        container_border_box.set(stacking_axis, stacking_axis_border_box);
+        if run_mode == RunMode::ComputeSize {
+            return LayoutOutput::from_outer_size(container_border_box);
+        }
+        let stacking_axis_content_box =
+            f32_max(0.0, stacking_axis_border_box - content_box_inset.grid_axis_sum(stacking_axis.as_abs_naive()));
+
+        let needs_second_pass = stacking_axis_size_was_indefinite
+            && stacking_axis == AbstractAxis::Inline
+            && (stacking_gap_style.into_raw().uses_percentage() || items.iter().any(inline_size_uses_percentage));
+        if !needs_second_pass {
+            break (stacking_range_end, container_border_box, stacking_axis_content_box);
+        }
+        resolved_container_size = Some((container_border_box, stacking_axis_content_box));
+        inner_node_size.set(stacking_axis, Some(stacking_axis_content_box));
+    };
     inner_node_size.set(stacking_axis, Some(stacking_axis_content_box));
     // The last item in each track may align into the space up to the content box end
     // (https://drafts.csswg.org/css-grid-3/#stacking-self-alignment)
@@ -1626,6 +1670,11 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         horizontal: stacking_axis == AbstractAxis::Inline,
         vertical: stacking_axis == AbstractAxis::Block,
     };
+    let stacking_containing_block_size = if stacking_axis == AbstractAxis::Block && stacking_axis_size_was_indefinite {
+        None
+    } else {
+        Some(stacking_axis_content_box)
+    };
     for (order, &index) in document_order.iter().enumerate() {
         let item = &mut items[index];
         let lane = &lane_placements[index];
@@ -1639,9 +1688,9 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             Line { start: stacking_origin + lane.position, end: stacking_origin + lane.position + stacking_extent }
         };
         // The item's containing block is its grid area in the grid axis and the container's content box in the stacking axis
-        let mut containing_block_size = Size::ZERO;
-        containing_block_size.set(grid_axis, grid_axis_area.end - grid_axis_area.start);
-        containing_block_size.set(stacking_axis, stacking_axis_content_box);
+        let mut containing_block_size = Size::NONE;
+        containing_block_size.set(grid_axis, Some(grid_axis_area.end - grid_axis_area.start));
+        containing_block_size.set(stacking_axis, stacking_containing_block_size);
         let grid_area = match grid_axis {
             AbstractAxis::Inline => Rect {
                 left: grid_axis_area.start,
