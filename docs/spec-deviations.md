@@ -96,11 +96,6 @@ Spec: [CSS Grid Layout Level 3](https://drafts.csswg.org/css-grid-3/).
 - **Spec** ([§3.3.1](https://drafts.csswg.org/css-grid-3/#repeat-auto-fit)): tracks occupied by definitely placed items are considered occupied, and with N as the sum of the spans of the auto-placed items, so are the first N of the remaining tracks.
 - **Taffy and Chrome**: the first N tracks are considered occupied whether or not a definitely placed item is already in them, so a definitely placed item in one of the first N tracks leaves one fewer track uncollapsed for the auto-placed items.
 
-### Orientation of a container with only a row template
-
-- **Spec** ([§2.3](https://drafts.csswg.org/css-grid-3/#grid-lanes-orientation)): the initial `normal` orientation uses row tracks if `grid-template-rows` is set and `grid-template-columns` is `none`, and column tracks otherwise.
-- **Taffy**: there is no `normal` value. `grid_lanes_direction` defaults to `GridLanesDirection::Column`, which ignores `grid-template-rows`. An embedder that wants the spec's (and Chrome's) behaviour is expected to resolve `normal` itself and set `GridLanesDirection::Row` for a container that only has a row template.
-
 ### Where Taffy follows the spec rather than Chrome
 
 - **Container baseline in the stacking axis** ([§6.5](https://drafts.csswg.org/css-grid-3/#grid-lanes-baseline-alignment)): the baseline comes from the first item of each track, and one is synthesized only if none of those items has a baseline. Chrome uses a later item of a track when the track's first item has no baseline.

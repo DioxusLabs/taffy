@@ -39207,6 +39207,126 @@ mod grid_lanes {
 
     #[cfg(feature = "grid_lanes")]
     #[test]
+    fn grid_lanes_direction_normal_columns_only__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_columns_only__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_columns_only__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_columns_only__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_columns_only__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_columns_only__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_columns_only__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_columns_only__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_explicit_rows_only__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_explicit_rows_only__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_explicit_rows_only__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_explicit_rows_only__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_explicit_rows_only__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_explicit_rows_only__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_explicit_rows_only__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_explicit_rows_only__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_no_templates__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_no_templates__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_no_templates__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_no_templates__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_no_templates__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_no_templates__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_no_templates__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_no_templates__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_and_columns__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_and_columns__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_and_columns__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_and_columns__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_and_columns__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_and_columns__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_and_columns__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_and_columns__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_only__border_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_only__border_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_only__content_box_ltr() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_only__content_box_ltr");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_only__border_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_only__border_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn grid_lanes_direction_normal_rows_only__content_box_rtl() {
+        crate::run_xml_test("grid_lanes", "grid_lanes_direction_normal_rows_only__content_box_rtl");
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
     fn grid_lanes_empty_no_phantom_track__border_box_ltr() {
         crate::run_xml_test("grid_lanes", "grid_lanes_empty_no_phantom_track__border_box_ltr");
     }
