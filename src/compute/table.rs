@@ -6,9 +6,10 @@
 //! constructing the tree. Border collapsing is likewise expected to be resolved by the
 //! embedder: with `border-collapse: collapse`, resolve the winning border for each edge,
 //! write half of it into each cell's border style, and set `border_spacing` to zero.
+use crate::BoxSizing;
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{
-    compute_scrollable_overflow_contribution, finalize_scrollable_overflow, ScrollableOverflowContainer,
+    ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
 };
 use crate::geometry::{AbsoluteAxis, Line, Point, Rect, Size};
 use crate::style::{
@@ -23,7 +24,6 @@ use crate::tree::{
 };
 use crate::util::sys::Vec;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
-use crate::BoxSizing;
 
 /// A cell placed into the table grid
 struct Cell {
