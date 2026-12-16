@@ -39909,30 +39909,6 @@ mod grid_lanes {
 
     #[cfg(feature = "grid_lanes")]
     #[test]
-    fn grid_lanes_intrinsic_auto_repeat_same_track_size__border_box_ltr() {
-        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_same_track_size__border_box_ltr");
-    }
-
-    #[cfg(feature = "grid_lanes")]
-    #[test]
-    fn grid_lanes_intrinsic_auto_repeat_same_track_size__content_box_ltr() {
-        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_same_track_size__content_box_ltr");
-    }
-
-    #[cfg(feature = "grid_lanes")]
-    #[test]
-    fn grid_lanes_intrinsic_auto_repeat_same_track_size__border_box_rtl() {
-        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_same_track_size__border_box_rtl");
-    }
-
-    #[cfg(feature = "grid_lanes")]
-    #[test]
-    fn grid_lanes_intrinsic_auto_repeat_same_track_size__content_box_rtl() {
-        crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_same_track_size__content_box_rtl");
-    }
-
-    #[cfg(feature = "grid_lanes")]
-    #[test]
     fn grid_lanes_intrinsic_auto_repeat_spanning_item__border_box_ltr() {
         crate::run_xml_test("grid_lanes", "grid_lanes_intrinsic_auto_repeat_spanning_item__border_box_ltr");
     }

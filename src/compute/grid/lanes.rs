@@ -883,19 +883,16 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
         false,
     );
 
-    // The size of a track is its growth limit, and tracks of the repeat with the same sizing function share
-    // their largest size. Sizes are floored so that zero-sized tracks cannot repeat without limit.
+    // The size of a track of the repeat is the largest growth limit among its repetitions. Sizes are floored so
+    // that zero-sized tracks cannot repeat without limit.
     let repeat_tracks = || grid_axis_tracks.iter().skip(1).step_by(2).skip(tracks_before_repeat);
-    repeat_tracks()
-        .take(repeat_track_count)
-        .map(|track| {
+    (0..repeat_track_count)
+        .map(|index| {
             repeat_tracks()
                 .take(repeat_track_count * repetition_count)
-                .filter(|other| {
-                    other.min_track_sizing_function == track.min_track_sizing_function
-                        && other.max_track_sizing_function == track.max_track_sizing_function
-                })
-                .map(|other| other.fit_content_limited_growth_limit())
+                .skip(index)
+                .step_by(repeat_track_count)
+                .map(|track| track.fit_content_limited_growth_limit())
                 .fold(1.0, f32_max)
         })
         .collect()
