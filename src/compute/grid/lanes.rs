@@ -225,6 +225,17 @@ fn spanned_track_size(grid_axis_tracks: &[GridTrack], start: usize, span: usize)
     grid_axis_tracks[2 * start + 1..2 * (start + span)].iter().map(|track| track.base_size).sum()
 }
 
+/// The physical extent of the grid area covering the `span` aligned grid-axis tracks starting at `start`
+fn grid_axis_area(grid_axis_tracks: &[GridTrack], start: usize, span: usize, reversed: bool) -> Line<f32> {
+    let start_index = 2 * start;
+    let end_index = 2 * (start + span);
+    if reversed {
+        Line { start: grid_axis_tracks[end_index - 1].offset, end: grid_axis_tracks[start_index].offset }
+    } else {
+        Line { start: grid_axis_tracks[start_index + 1].offset, end: grid_axis_tracks[end_index].offset }
+    }
+}
+
 /// Point an auto-placed item at the `span` grid-axis tracks starting at `start`
 fn set_item_grid_axis_lines(
     item: &mut GridItem,
@@ -1382,11 +1393,38 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         return LayoutOutput::from_outer_size(size);
     }
 
+    // Content distribution widens the gutters, and so the grid areas of spanning items, so the tracks are
+    // aligned before the items are measured against their grid areas.
+    let inline_size_without_scrollbar = f32_max(grid_axis_border_box - padding_border_size.width, 0.0);
+    let inline_scrollbar_gutter_for_alignment = f32_min(scrollbar_gutter.x, inline_size_without_scrollbar);
+    match grid_axis {
+        AbstractAxis::Inline => align_tracks(
+            grid_axis_content_box,
+            Line {
+                start: padding.left + if direction.is_rtl() { inline_scrollbar_gutter_for_alignment } else { 0.0 },
+                end: padding.right + if direction.is_rtl() { 0.0 } else { inline_scrollbar_gutter_for_alignment },
+            },
+            Line { start: border.left, end: border.right },
+            &mut grid_axis_tracks,
+            grid_axis_alignment,
+            direction.is_rtl(),
+        ),
+        AbstractAxis::Block => align_tracks(
+            grid_axis_content_box,
+            Line { start: padding.top, end: padding.bottom },
+            Line { start: border.top, end: border.bottom },
+            &mut grid_axis_tracks,
+            grid_axis_alignment,
+            false,
+        ),
+    }
+
     // 6. Place items along the stacking axis
     // Each item is measured as it is placed: https://drafts.csswg.org/css-grid-3/#grid-lanes-layout-algorithm
     let tie_threshold = fit_tolerance.resolve_or_zero(Some(grid_axis_content_box), |val, basis| tree.calc(val, basis));
     let stacking_gap =
         stacking_gap_style.resolve_or_zero(inner_node_size.get(stacking_axis), |val, basis| tree.calc(val, basis));
+    let grid_axis_reversed = grid_axis == AbstractAxis::Inline && direction.is_rtl();
     let mut track_states: Vec<TrackState> = Vec::with_capacity(track_count);
     track_states.resize_with(track_count, || TrackState {
         running_position: 0.0,
@@ -1437,7 +1475,8 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
 
         // The item's containing block is its grid area in the grid axis and the container's content box in the stacking axis
         let mut grid_area_size = inner_node_size;
-        grid_area_size.set(grid_axis, Some(spanned_track_size(&grid_axis_tracks, start_track, span)));
+        let grid_axis_area = grid_axis_area(&grid_axis_tracks, start_track, span, grid_axis_reversed);
+        grid_area_size.set(grid_axis, Some(grid_axis_area.end - grid_axis_area.start));
         let margins = item.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
         let margin_box_size = item.max_content_contribution(stacking_axis, tree, grid_area_size, grid_area_size)
             + margins.get(stacking_axis);
@@ -1549,30 +1588,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         | AlignContentKeyword::SpaceBetween => 0.0,
     };
 
-    // 8. Align the grid-axis tracks and position the items
-    let inline_size_without_scrollbar = f32_max(container_border_box.width - padding_border_size.width, 0.0);
-    let inline_scrollbar_gutter_for_alignment = f32_min(scrollbar_gutter.x, inline_size_without_scrollbar);
-    match grid_axis {
-        AbstractAxis::Inline => align_tracks(
-            grid_axis_content_box,
-            Line {
-                start: padding.left + if direction.is_rtl() { inline_scrollbar_gutter_for_alignment } else { 0.0 },
-                end: padding.right + if direction.is_rtl() { 0.0 } else { inline_scrollbar_gutter_for_alignment },
-            },
-            Line { start: border.left, end: border.right },
-            &mut grid_axis_tracks,
-            grid_axis_alignment,
-            direction.is_rtl(),
-        ),
-        AbstractAxis::Block => align_tracks(
-            grid_axis_content_box,
-            Line { start: padding.top, end: padding.bottom },
-            Line { start: border.top, end: border.bottom },
-            &mut grid_axis_tracks,
-            grid_axis_alignment,
-            false,
-        ),
-    }
+    // 8. Position the items
     // Items stack from the content box's start edge; a horizontal stacking axis follows the container's direction.
     // In RTL, Taffy places the vertical scrollbar gutter on the physical left, so the physical right content
     // edge is `width - border.right - padding.right`.
@@ -1613,13 +1629,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     for (order, &index) in document_order.iter().enumerate() {
         let item = &mut items[index];
         let lane = &lane_placements[index];
-        let start_index = 2 * lane.start_track;
-        let end_index = 2 * (lane.start_track + lane.span);
-        let grid_axis_area = if grid_axis == AbstractAxis::Inline && direction.is_rtl() {
-            Line { start: grid_axis_tracks[end_index - 1].offset, end: grid_axis_tracks[start_index].offset }
-        } else {
-            Line { start: grid_axis_tracks[start_index + 1].offset, end: grid_axis_tracks[end_index].offset }
-        };
+        let grid_axis_area = grid_axis_area(&grid_axis_tracks, lane.start_track, lane.span, grid_axis_reversed);
         // The stacking-axis alignment container is the item's margin box plus the free space after it
         // (https://drafts.csswg.org/css-grid-3/#stacking-self-alignment)
         let stacking_extent = lane.outer_size + f32_max(0.0, lane.alignment_space);
