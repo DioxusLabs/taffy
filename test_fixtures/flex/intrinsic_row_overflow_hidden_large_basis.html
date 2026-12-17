@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A shrinkable item with hidden overflow can contribute less than its
+    flex basis to the min-content width of a row.
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: min-content;">
+  <div style="flex: 1 1 130px; overflow: hidden;">
+    <div style="width: 83px; height: 20px;"></div>
+  </div>
+  <div style="flex: none; width: 44px; height: 20px;"></div>
+</div>
+
+</body>
+</html>
