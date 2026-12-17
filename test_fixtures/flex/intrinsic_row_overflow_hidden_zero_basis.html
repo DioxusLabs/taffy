@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    A growable item with hidden overflow contributes its content width
+    to a max-content row even when its flex basis is zero.
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="width: max-content;">
+  <div style="flex: 1 1 0px; min-width: 0; overflow: hidden;">
+    <div style="width: 83px; height: 20px;"></div>
+  </div>
+  <div style="flex: none; width: 44px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

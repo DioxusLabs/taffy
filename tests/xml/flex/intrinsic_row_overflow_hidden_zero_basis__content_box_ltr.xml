@@ -1,0 +1,19 @@
+<test name="intrinsic_row_overflow_hidden_zero_basis__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div box-sizing="content-box" direction="ltr" position="absolute" width="max-content">
+      <div box-sizing="content-box" direction="ltr" position="relative" overflow-x="hidden" overflow-y="hidden" scrollbar-width="15" flex-grow="1" flex-basis="0px" min-width="0px">
+        <div box-sizing="content-box" direction="ltr" position="relative" width="83px" height="20px"/>
+      </div>
+      <div box-sizing="content-box" direction="ltr" position="relative" flex-shrink="0" width="44px" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="127" height="20">
+      <node x="0" y="0" width="83" height="20" scroll_width="0" scroll_height="0">
+        <node x="0" y="0" width="83" height="20"/>
+      </node>
+      <node x="83" y="0" width="44" height="20"/>
+    </node>
+  </expectations>
+</test>
