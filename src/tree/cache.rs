@@ -88,6 +88,7 @@ struct CacheKey {
 }
 
 impl From<&LayoutInput> for CacheKey {
+    #[inline]
     fn from(input: &LayoutInput) -> Self {
         // Pack the requested axes into the spare sign bits of the parent size.
         let extra_bits = match input.axis {
@@ -271,6 +272,7 @@ impl Cache {
     }
 
     /// Return only the measured size so the slot search stays separate from full layout lookup.
+    #[inline]
     fn get_measurement(&self, key: CacheKey, can_ignore_parent_height: impl Fn() -> bool) -> Option<Size<f32>> {
         // Require every requested axis, but let a two-axis entry satisfy a single-axis
         // request. Mask out only the unrequested axis bit before comparing parent sizes.
