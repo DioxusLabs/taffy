@@ -2,10 +2,10 @@
 use crate::compute::common::alignment::{
     child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
 };
-use crate::geometry::{Line, Point, Rect, Size};
+use crate::geometry::{AbsoluteAxis, Line, Point, Rect, Size};
 use crate::style::{
-    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
-    JustifyContent, LengthPercentageAuto, Overflow, Position,
+    AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CompactLength,
+    Contain, JustifyContent, LengthPercentage, LengthPercentageAuto, Overflow, Position,
 };
 use crate::style::{CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
 use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
@@ -354,7 +354,7 @@ pub fn compute_flexbox_layout(
 
 /// Compute a preliminary size for an item
 fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
-    let LayoutInput { known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
+    let LayoutInput { mut known_dimensions, parent_size, available_space, run_mode, .. } = inputs;
 
     // Define some general constants we will need for the remainder of the algorithm.
     let mut constants = compute_constants(
@@ -383,7 +383,21 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
 
     // 2. Determine the available main and cross space for the flex items
     debug_log!("determine_available_space");
-    let available_space = determine_available_space(known_dimensions, available_space, &constants);
+    let mut available_space = determine_available_space(known_dimensions, available_space, &constants);
+
+    // Resolve an unknown column cross width before main-axis sizing so percentage cross styles
+    // and stretched children resolve against the definite inner width (CSS Flexbox §9.8).
+    if let Some(output) = resolve_column_cross_size(
+        tree,
+        node,
+        inputs,
+        &mut known_dimensions,
+        &mut available_space,
+        &mut constants,
+        &mut flex_items,
+    ) {
+        return output;
+    }
 
     // 3. Determine the flex base size and hypothetical main size of each item.
     debug_log!("determine_flex_base_size");
@@ -964,6 +978,448 @@ fn determine_available_space(
     Size { width, height }
 }
 
+/// Returns whether a dimension is a non-stretch intrinsic sizing keyword.
+#[inline]
+fn is_intrinsic_sizing_keyword(dim: Dimension) -> bool {
+    dim.is_sizing_keyword() && !dim.is_stretch()
+}
+
+/// Returns whether any side of a [`Rect`] uses a percentage (or `calc()`) value.
+#[inline]
+fn rect_uses_percentage<T: Copy>(rect: Rect<T>, raw: impl Fn(T) -> CompactLength) -> bool {
+    raw(rect.left).uses_percentage()
+        || raw(rect.right).uses_percentage()
+        || raw(rect.top).uses_percentage()
+        || raw(rect.bottom).uses_percentage()
+}
+
+/// Returns whether any of a flex item's resolved styles depend on the container's inner width.
+#[inline]
+fn item_uses_percentage_cross_basis(style: &impl FlexboxItemStyle) -> bool {
+    style.size().width.into_raw().uses_percentage()
+        || style.min_size().width.into_raw().uses_percentage()
+        || style.max_size().width.into_raw().uses_percentage()
+        || rect_uses_percentage(style.padding(), LengthPercentage::into_raw)
+        || rect_uses_percentage(style.border(), LengthPercentage::into_raw)
+        || rect_uses_percentage(style.margin(), LengthPercentageAuto::into_raw)
+        || (style.position() == Position::Relative
+            && (style.inset().left.into_raw().uses_percentage() || style.inset().right.into_raw().uses_percentage()))
+}
+
+/// Resolve an unknown column container's cross width before main-axis sizing, returning early for
+/// `ComputeSize` queries that are already satisfied.
+#[allow(clippy::too_many_arguments)]
+fn resolve_column_cross_size(
+    tree: &mut impl LayoutFlexboxContainer,
+    node: NodeId,
+    inputs: LayoutInput,
+    known_dimensions: &mut Size<Option<f32>>,
+    available_space: &mut Size<AvailableSpace>,
+    constants: &mut AlgoConstants,
+    flex_items: &mut Vec<FlexItem>,
+) -> Option<LayoutOutput> {
+    if !constants.is_column || constants.node_inner_size.width.is_some() {
+        return None;
+    }
+
+    let is_min_content_cross = available_space.width == AvailableSpace::MinContent
+        || (inputs.sizing_mode == SizingMode::InherentSize
+            && tree.get_flexbox_container_style(node).size().width.into_raw().is_min_content());
+    let mut can_wrap_multiline = constants.is_wrap
+        && flex_items.len() > 1
+        && constants.known_main_size_is_definite
+        && (constants.has_definite_main_size
+            || constants.max_size.height.is_some()
+            || available_space.height == AvailableSpace::MinContent);
+    #[cfg(feature = "flexbox_balance")]
+    if constants.is_wrap && flex_items.len() > 1 && constants.is_balance && constants.line_count.unwrap_or(1) > 1 {
+        can_wrap_multiline = true;
+    }
+
+    let mut rerun_from_first_pass = false;
+    let (outer_w, inner_w) = if is_min_content_cross || !can_wrap_multiline {
+        // Single-line columns and `min-content` cross queries (CSS Flexbox §9.9.2) determine width
+        // directly from the largest item width without running main-axis sizing.
+        determine_single_line_column_cross_size(tree, node, inputs, constants, *available_space, flex_items)
+    } else {
+        if inputs.run_mode == RunMode::ComputeSize
+            && inputs.axis == RequestedAxis::Vertical
+            && constants.node_outer_size.height.is_some()
+        {
+            return Some(LayoutOutput::from_outer_size(Size { width: 0.0, height: constants.container_size.height }));
+        }
+
+        let needs_cross_width = tree.get_flexbox_container_style(node).gap().width.into_raw().uses_percentage()
+            || flex_items.iter().any(|item| item_uses_percentage_cross_basis(&tree.get_flexbox_child_style(item.node)));
+        if !needs_cross_width {
+            return None;
+        }
+
+        // If `max-width` already caps the single-line width (and no item can shrink via aspect-ratio),
+        // wrapping onto extra columns cannot widen the container further.
+        let capped_single_line =
+            constants.max_size.width.filter(|_| !flex_items.iter().any(|item| item.aspect_ratio.is_some())).and_then(
+                |max_w| {
+                    let width = determine_single_line_column_cross_size(
+                        tree,
+                        node,
+                        inputs,
+                        constants,
+                        *available_space,
+                        flex_items,
+                    );
+                    (width.0 >= max_w).then_some(width)
+                },
+            );
+
+        if let Some(width) = capped_single_line {
+            width
+        } else if available_space.height != AvailableSpace::MinContent
+            && flex_items.iter().all(|item| tree.child_count(item.node) == 0)
+        {
+            // Bounded two-pass width probe for wrapping columns of leaf items.
+            let initial_main_outer = constants.node_outer_size.height;
+            let initial_main_inner = constants.node_inner_size.height;
+            let initial_main_gap = constants.gap.height;
+            determine_flex_base_size(tree, constants, *available_space, flex_items);
+            #[cfg(feature = "flexbox_balance")]
+            let mut lines = if constants.is_balance {
+                collect_balanced_flex_lines(constants, *available_space, flex_items)
+            } else {
+                collect_flex_lines(constants, *available_space, flex_items)
+            };
+            #[cfg(not(feature = "flexbox_balance"))]
+            let mut lines = collect_flex_lines(constants, *available_space, flex_items);
+
+            if initial_main_outer.is_none() {
+                determine_container_main_size(tree, *available_space, &mut lines, constants);
+                constants.node_inner_size.height = Some(constants.inner_container_size.height);
+                constants.node_outer_size.height = Some(constants.container_size.height);
+            }
+            for line in &mut lines {
+                resolve_flexible_lengths(line, constants);
+                determine_hypothetical_cross_size(tree, line, constants, *known_dimensions, *available_space);
+            }
+            calculate_cross_size(&mut lines, *known_dimensions, constants);
+            handle_align_content_stretch(&mut lines, *known_dimensions, constants);
+            let _ = determine_container_cross_size(&lines, *known_dimensions, constants);
+            drop(lines);
+
+            let width = (constants.container_size.width, constants.inner_container_size.width);
+            if inputs.run_mode == RunMode::ComputeSize
+                && (inputs.axis == RequestedAxis::Horizontal || initial_main_outer.is_some())
+            {
+                return Some(LayoutOutput::from_outer_size(Size {
+                    width: width.0,
+                    height: initial_main_outer.unwrap_or(0.0),
+                }));
+            }
+            constants.node_outer_size.height = initial_main_outer;
+            constants.node_inner_size.height = initial_main_inner;
+            constants.container_size.height = initial_main_outer.unwrap_or(0.0);
+            constants.inner_container_size.height = initial_main_inner.unwrap_or(0.0);
+            constants.gap.height = initial_main_gap;
+            rerun_from_first_pass = true;
+            width
+        } else {
+            return None;
+        }
+    };
+
+    let resolved_main_height = apply_resolved_column_cross_size(
+        tree,
+        node,
+        inputs.parent_size,
+        outer_w,
+        inner_w,
+        known_dimensions,
+        available_space,
+        constants,
+    );
+    if inputs.run_mode == RunMode::ComputeSize
+        && (inputs.axis == RequestedAxis::Horizontal || constants.node_outer_size.height.is_some())
+    {
+        return Some(LayoutOutput::from_outer_size(Size { width: outer_w, height: constants.container_size.height }));
+    }
+    if rerun_from_first_pass
+        || resolved_main_height
+        || flex_items.iter().any(|item| item_uses_percentage_cross_basis(&tree.get_flexbox_child_style(item.node)))
+    {
+        *flex_items = generate_anonymous_flex_items(tree, node, constants);
+    }
+    None
+}
+
+/// Determine the outer and inner width of a column flex container from its items' cross sizes.
+#[inline]
+fn determine_single_line_column_cross_size(
+    tree: &mut impl LayoutFlexboxContainer,
+    node: NodeId,
+    inputs: LayoutInput,
+    constants: &AlgoConstants,
+    available_space: Size<AvailableSpace>,
+    flex_items: &mut [FlexItem],
+) -> (f32, f32) {
+    let style = tree.get_flexbox_container_style(node);
+    let (width_style, box_sizing, aspect_ratio) = (style.size().width, style.box_sizing(), style.aspect_ratio());
+    drop(style);
+
+    let effective_available_width = if inputs.sizing_mode == SizingMode::InherentSize
+        && available_space.width != AvailableSpace::MinContent
+        && is_intrinsic_sizing_keyword(width_style)
+    {
+        match resolve_sizing_keyword(width_style, None, inputs.parent_size.width, |v, b| tree.calc(v, b)) {
+            Some(SizingKeywordResolution::Measure(AvailableSpace::Definite(val))) => {
+                let inset = if box_sizing == BoxSizing::BorderBox {
+                    constants.content_box_inset.horizontal_axis_sum()
+                } else {
+                    constants.scrollbar_gutter.x
+                };
+                AvailableSpace::Definite(f32_max(val - inset, 0.0))
+            }
+            Some(SizingKeywordResolution::Measure(other)) => other,
+            _ => available_space.width,
+        }
+    } else {
+        available_space.width
+    };
+
+    let mut max_item_outer_width: f32 = 0.0;
+    for child in flex_items.iter_mut() {
+        let pb = (child.padding + child.border).horizontal_axis_sum();
+        let min_w = child.min_size.maybe_apply_aspect_ratio(child.aspect_ratio).width;
+        let max_w = child.max_size.maybe_apply_aspect_ratio(child.aspect_ratio).width;
+
+        let mut child_cross = child.size.width.maybe_clamp(min_w, max_w).maybe_max(pb);
+        let fallback_avail = effective_available_width
+            .map_definite_value(|val| (val - child.margin.horizontal_axis_sum()).max(0.0))
+            .maybe_clamp(min_w, max_w)
+            .maybe_max(pb);
+        let child_avail_w = match resolve_sizing_keyword(child.size_style.width, None, None, |v, b| tree.calc(v, b)) {
+            Some(SizingKeywordResolution::Measure(avail)) => avail,
+            Some(SizingKeywordResolution::Exact(size)) => {
+                child_cross = Some(size).maybe_clamp(child.min_size.width, child.max_size.width).maybe_max(pb);
+                fallback_avail
+            }
+            _ => fallback_avail,
+        };
+
+        let child_inner_w = child_cross.unwrap_or_else(|| {
+            let known_h = child
+                .size
+                .height
+                .maybe_clamp(child.min_size.height, child.max_size.height)
+                .maybe_max((child.padding + child.border).vertical_axis_sum());
+            tree.measure_child_size(
+                child.node,
+                Size { width: None, height: known_h },
+                constants.node_inner_size,
+                Size {
+                    width: child_avail_w,
+                    height: known_h.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
+                },
+                SizingMode::ContentSize,
+                AbsoluteAxis::Horizontal,
+                Line::FALSE,
+            )
+            .maybe_clamp(min_w, max_w)
+            .max(pb)
+        });
+        max_item_outer_width = f32_max(max_item_outer_width, child_inner_w + child.margin.horizontal_axis_sum());
+    }
+
+    let pb = constants.content_box_inset.horizontal_axis_sum();
+    let transferred_w = aspect_ratio
+        .filter(|_| constants.has_definite_main_size)
+        .zip(constants.node_outer_size.height)
+        .map(|(ar, h)| {
+            if box_sizing == BoxSizing::ContentBox {
+                f32_max(h - constants.content_box_inset.vertical_axis_sum(), 0.0) * ar + pb
+            } else {
+                h * ar
+            }
+        });
+    let outer_w = (max_item_outer_width + pb)
+        .maybe_max(transferred_w)
+        .maybe_clamp(constants.min_size.width, constants.max_size.width)
+        .max(pb - constants.scrollbar_gutter.x);
+    (outer_w, f32_max(outer_w - pb, 0.0))
+}
+
+/// Commit a resolved column width as definite and apply any aspect-ratio-transferred height
+/// (CSS Sizing 4 §4.2–4.3). Returns whether a definite main height was newly resolved.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn apply_resolved_column_cross_size(
+    tree: &impl LayoutFlexboxContainer,
+    node: NodeId,
+    parent_size: Size<Option<f32>>,
+    outer_width: f32,
+    inner_width: f32,
+    known_dimensions: &mut Size<Option<f32>>,
+    available_space: &mut Size<AvailableSpace>,
+    constants: &mut AlgoConstants,
+) -> bool {
+    known_dimensions.width = Some(outer_width);
+    available_space.width = AvailableSpace::Definite(inner_width);
+    constants.container_size.width = outer_width;
+    constants.inner_container_size.width = inner_width;
+    constants.node_outer_size.width = Some(outer_width);
+    constants.node_inner_size.width = Some(inner_width);
+    constants.known_cross_size_is_definite = true;
+    constants.has_definite_cross_size = true;
+
+    let style = tree.get_flexbox_container_style(node);
+    if style.gap().width.into_raw().uses_percentage() {
+        constants.gap.width = style.gap().width.maybe_resolve(inner_width, |v, b| tree.calc(v, b)).unwrap_or(0.0);
+    }
+
+    if constants.node_outer_size.height.is_some() {
+        return false;
+    }
+    let Some(ratio) = style.aspect_ratio() else {
+        return false;
+    };
+    let style_h = style.size().height;
+    if style_h.maybe_resolve(parent_size.height, |v, b| tree.calc(v, b)).is_some() || style_h.is_stretch() {
+        return false;
+    }
+
+    let pb = Size {
+        width: constants.content_box_inset.horizontal_axis_sum() - constants.scrollbar_gutter.x,
+        height: constants.content_box_inset.vertical_axis_sum() - constants.scrollbar_gutter.y,
+    };
+    let ratio_h = if style.box_sizing() == BoxSizing::ContentBox {
+        f32_max(outer_width - pb.width, 0.0) / ratio + pb.height
+    } else {
+        outer_width / ratio
+    };
+    let clamped_h = ratio_h.maybe_clamp(constants.min_size.height, constants.max_size.height).max(pb.height);
+
+    if style.min_size().height.is_auto() && !style.overflow().y.is_scroll_container() {
+        constants.min_size.height = Some(clamped_h.maybe_max(constants.min_size.height));
+        return false;
+    }
+
+    let inner_h = f32_max(clamped_h - constants.content_box_inset.vertical_axis_sum(), 0.0);
+    known_dimensions.height = Some(clamped_h);
+    available_space.height = AvailableSpace::Definite(inner_h);
+    constants.container_size.height = clamped_h;
+    constants.inner_container_size.height = inner_h;
+    constants.node_outer_size.height = Some(clamped_h);
+    constants.node_inner_size.height = Some(inner_h);
+    constants.known_main_size_is_definite = true;
+    constants.has_definite_main_size = true;
+    if style.gap().height.into_raw().uses_percentage() {
+        constants.gap.height = style.gap().height.maybe_resolve(inner_h, |v, b| tree.calc(v, b)).unwrap_or(0.0);
+    }
+    true
+}
+
+/// Transferred min-height for a column item with an intrinsic cross sizing keyword and aspect ratio
+/// (CSS Sizing 4 §4.1, CSS Flexbox §4.5).
+#[inline]
+fn column_intrinsic_cross_transferred_min_height(tree: &impl LayoutFlexboxContainer, item: &FlexItem) -> Option<f32> {
+    if !is_intrinsic_sizing_keyword(item.size_style.width) {
+        return None;
+    }
+    let ratio = item.aspect_ratio?;
+    let min_width = item.min_size.width?;
+    if item.size.height.is_some()
+        || (item.flex_basis_is_definite && (item.is_scroll_container() || item.min_size.height.is_some()))
+    {
+        return None;
+    }
+    let adj = item.box_sizing_adjustment(&tree.get_flexbox_child_style(item.node));
+    Some((f32_max(min_width - adj.width, 0.0) / ratio + adj.height).maybe_min(item.max_size.height))
+}
+
+/// For a column flex item with a non-stretch intrinsic cross sizing keyword and an aspect ratio,
+/// measure its resolved width and transfer it through the aspect ratio into the main (height) axis.
+#[inline]
+fn intrinsic_cross_transferred_main_size(
+    tree: &mut impl LayoutFlexboxContainer,
+    constants: &AlgoConstants,
+    item: &FlexItem,
+    cross_axis_available_space: AvailableSpace,
+    child_min_cross: Option<f32>,
+    child_max_cross: Option<f32>,
+) -> Option<f32> {
+    if !constants.is_column || !is_intrinsic_sizing_keyword(item.size_style.width) {
+        return None;
+    }
+    let ratio = item.aspect_ratio?;
+    let pb_width = (item.padding + item.border).horizontal_axis_sum();
+    let measured_width = tree.measure_child_size(
+        item.node,
+        Size::NONE,
+        Size { width: constants.node_inner_size.width, height: None },
+        Size { width: cross_axis_available_space, height: AvailableSpace::MaxContent },
+        SizingMode::ContentSize,
+        AbsoluteAxis::Horizontal,
+        Line::FALSE,
+    );
+    let resolved_width = measured_width.maybe_clamp(child_min_cross, child_max_cross).max(pb_width);
+    let adj = item.box_sizing_adjustment(&tree.get_flexbox_child_style(item.node));
+    Some(f32_max(resolved_width - adj.width, 0.0) / ratio + adj.height)
+}
+
+/// Resolve cross-axis available space for a column item with a non-stretch intrinsic width keyword.
+#[inline]
+fn resolve_intrinsic_cross_available_space(
+    tree: &mut impl LayoutFlexboxContainer,
+    constants: &AlgoConstants,
+    available_space: Size<AvailableSpace>,
+    item: &FlexItem,
+    child_min_cross: Option<f32>,
+    child_max_cross: Option<f32>,
+    fallback: AvailableSpace,
+) -> AvailableSpace {
+    if !constants.is_column || !is_intrinsic_sizing_keyword(item.size_style.width) {
+        return fallback;
+    }
+    let dir = constants.dir;
+    let cross_axis_parent_size = constants.node_inner_size.width;
+    let is_leaf = tree.child_count(item.node) == 0;
+    let stretch_size = available_space.width.into_option().map(|val| {
+        (constants.divided_cross_space(cross_axis_parent_size.unwrap_or(val)) - item.margin.horizontal_axis_sum())
+            .max(0.0)
+    });
+    let resolved =
+        resolve_sizing_keyword(item.size_style.width, stretch_size, cross_axis_parent_size, |v, b| tree.calc(v, b));
+
+    match resolved {
+        Some(SizingKeywordResolution::Measure(AvailableSpace::Definite(val))) if is_leaf || !constants.is_wrap => {
+            AvailableSpace::Definite(val.maybe_clamp(child_min_cross, child_max_cross))
+        }
+        Some(SizingKeywordResolution::Measure(AvailableSpace::MinContent)) if is_leaf => {
+            child_min_cross.map_or(AvailableSpace::MinContent, AvailableSpace::Definite)
+        }
+        Some(SizingKeywordResolution::Measure(AvailableSpace::MaxContent))
+            if is_leaf || (cross_axis_parent_size.is_none() && !available_space.width.is_definite()) =>
+        {
+            child_max_cross
+                .map_or(AvailableSpace::MaxContent, |max| AvailableSpace::Definite(max.maybe_max(child_min_cross)))
+        }
+        Some(SizingKeywordResolution::Measure(
+            keyword_avail @ (AvailableSpace::MinContent | AvailableSpace::MaxContent),
+        )) => {
+            let pb = (item.padding + item.border).horizontal_axis_sum();
+            let measured = tree.measure_child_size(
+                item.node,
+                Size::NONE,
+                Size::from_cross(dir, cross_axis_parent_size),
+                Size::MAX_CONTENT.with_cross(dir, keyword_avail),
+                SizingMode::ContentSize,
+                AbsoluteAxis::Horizontal,
+                Line::FALSE,
+            );
+            AvailableSpace::Definite(measured.maybe_clamp(child_min_cross, child_max_cross).max(pb))
+        }
+        _ => fallback,
+    }
+}
+
 /// Determine the flex base size and hypothetical main size of each item.
 ///
 /// # [9.2. Line Length Determination](https://www.w3.org/TR/css-flexbox-1/#line-sizing)
@@ -1002,6 +1458,17 @@ fn determine_flex_base_size(
 
     for child in flex_items.iter_mut() {
         let child_style = tree.get_flexbox_child_style(child.node);
+        let box_sizing_adjustment = child.box_sizing_adjustment(&child_style).main(dir);
+        // Percentage flex basis values resolve against the container's inner main size, but only
+        // if that size is definite. A known main size which is derived from the container's own
+        // content is treated as indefinite here.
+        let percent_resolution_main_size =
+            if constants.known_main_size_is_definite { constants.node_inner_size.main(dir) } else { None };
+        let flex_basis_style = child_style.flex_basis();
+        let flex_basis = flex_basis_style
+            .maybe_resolve(percent_resolution_main_size, |val, basis| tree.calc(val, basis))
+            .maybe_add(box_sizing_adjustment);
+        drop(child_style);
 
         // Parent size for child sizing
         let cross_axis_parent_size = constants.node_inner_size.cross(dir);
@@ -1033,6 +1500,17 @@ fn determine_flex_base_size(
             },
         };
 
+        let is_intrinsic_cross_keyword = constants.is_column && is_intrinsic_sizing_keyword(child.size_style.width);
+        let cross_axis_available_space = resolve_intrinsic_cross_available_space(
+            tree,
+            constants,
+            available_space,
+            child,
+            child_min_cross,
+            child_max_cross,
+            cross_axis_available_space,
+        );
+
         // Known dimensions for child sizing
         let mut child_cross_size_is_definite = child.size.cross(dir).is_some();
         let child_known_dimensions = {
@@ -1052,24 +1530,13 @@ fn determine_flex_base_size(
                 ckd.set_cross(dir, cross_axis_available_space.into_option());
                 // The cross size of a stretched item is definite if the container has a definite
                 // cross size (https://www.w3.org/TR/css-flexbox-1/#definite-sizes)
-                child_cross_size_is_definite =
-                    !constants.is_wrap && constants.has_definite_cross_size && cross_axis_parent_size.is_some();
+                child_cross_size_is_definite = !is_intrinsic_cross_keyword
+                    && !constants.is_wrap
+                    && constants.has_definite_cross_size
+                    && cross_axis_parent_size.is_some();
             }
             ckd
         };
-
-        let box_sizing_adjustment = child.box_sizing_adjustment(&child_style).main(dir);
-        // Percentage flex basis values resolve against the container's inner main size, but only
-        // if that size is definite. A known main size which is derived from the container's own
-        // content is treated as indefinite here.
-        let percent_resolution_main_size =
-            if constants.known_main_size_is_definite { constants.node_inner_size.main(dir) } else { None };
-        let flex_basis_style = child_style.flex_basis();
-        let flex_basis = flex_basis_style
-            .maybe_resolve(percent_resolution_main_size, |val, basis| tree.calc(val, basis))
-            .maybe_add(box_sizing_adjustment);
-
-        drop(child_style);
 
         child.flex_basis = 'flex_basis: {
             // A. If the item has a definite used flex basis, that’s the flex base size.
@@ -1159,6 +1626,16 @@ fn determine_flex_base_size(
                     child.flex_basis_is_definite = true;
                     break 'flex_basis if dir.is_row() { cross * ratio } else { cross / ratio };
                 }
+            } else if let Some(transferred_main) = intrinsic_cross_transferred_main_size(
+                tree,
+                constants,
+                child,
+                cross_axis_available_space,
+                child_min_cross,
+                child_max_cross,
+            ) {
+                child.flex_basis_is_definite = true;
+                break 'flex_basis transferred_main;
             }
 
             // E. Otherwise, size the item into the available space using its used flex basis
@@ -1246,9 +1723,14 @@ fn determine_flex_base_size(
         // Sizes transferred through the aspect ratio clamp the hypothetical main size,
         // but do not participate in resolving flexible lengths or clamping the final size.
         // https://github.com/w3c/csswg-drafts/issues/10997
+        let transferred_min_main = if constants.is_column && is_intrinsic_cross_keyword {
+            column_intrinsic_cross_transferred_min_height(tree, child)
+        } else {
+            transferred_min_size.main(constants.dir)
+        };
         let hypothetical_inner_min_main = child
             .resolved_minimum_main_size
-            .maybe_max(transferred_min_size.main(constants.dir))
+            .maybe_max(transferred_min_main)
             .maybe_max(padding_border_axes_sums.main(constants.dir));
         let hypothetical_inner_size =
             child.flex_basis.maybe_clamp(Some(hypothetical_inner_min_main), transferred_max_size.main(constants.dir));
@@ -1562,7 +2044,14 @@ fn determine_container_main_size(
 
                 for line in lines.iter_mut() {
                     for item in line.items.iter_mut() {
-                        let style_min = item.min_size.main(constants.dir);
+                        let is_intrinsic_cross_keyword =
+                            constants.is_column && is_intrinsic_sizing_keyword(item.size_style.width);
+                        let style_min = if is_intrinsic_cross_keyword {
+                            let transferred = column_intrinsic_cross_transferred_min_height(tree, item);
+                            item.min_size.main(constants.dir).maybe_max(transferred).or(transferred)
+                        } else {
+                            item.min_size.main(constants.dir)
+                        };
                         let margin_sum = item.margin.main_axis_sum(constants.dir);
                         let style_preferred = item.size.main(constants.dir);
                         let style_max = item.max_size.main(constants.dir);
@@ -1626,6 +2115,8 @@ fn determine_container_main_size(
                                 let cross_axis_parent_size = constants.node_inner_size.cross(dir);
 
                                 // Available space for child sizing (excluding the child's margins)
+                                let transferred_min_size = item.min_size.maybe_apply_aspect_ratio(item.aspect_ratio);
+                                let transferred_max_size = item.max_size.maybe_apply_aspect_ratio(item.aspect_ratio);
                                 let child_min_cross = item.min_size.cross(dir);
                                 let child_max_cross = item.max_size.cross(dir);
                                 let cross_axis_available_space: AvailableSpace = available_space
@@ -1637,6 +2128,16 @@ fn determine_container_main_size(
                                     })
                                     .maybe_clamp(child_min_cross, child_max_cross);
 
+                                let cross_axis_available_space = resolve_intrinsic_cross_available_space(
+                                    tree,
+                                    constants,
+                                    available_space,
+                                    item,
+                                    transferred_min_size.cross(dir),
+                                    transferred_max_size.cross(dir),
+                                    cross_axis_available_space,
+                                );
+
                                 let child_available_space = available_space.with_cross(dir, cross_axis_available_space);
 
                                 // Known dimensions for child sizing
@@ -1645,10 +2146,6 @@ fn determine_container_main_size(
                                     // Clamp the definite cross size by the cross min/max sizes, as
                                     // `determine_flex_base_size` does: an item measured wider than its
                                     // max-width wraps onto fewer lines and under-reports its height.
-                                    let transferred_min_size =
-                                        item.min_size.maybe_apply_aspect_ratio(item.aspect_ratio);
-                                    let transferred_max_size =
-                                        item.max_size.maybe_apply_aspect_ratio(item.aspect_ratio);
                                     ckd.set_cross(
                                         dir,
                                         ckd.cross(dir).maybe_clamp(
@@ -1677,10 +2174,20 @@ fn determine_container_main_size(
 
                                 // A known cross size is transferred through the item's aspect-ratio
                                 // and floors the measured content size
-                                let transferred_main_size = item
-                                    .aspect_ratio
-                                    .zip(child_known_dimensions.cross(dir))
-                                    .map(|(ratio, cross)| if constants.is_row { cross * ratio } else { cross / ratio });
+                                let transferred_main_size = if is_intrinsic_cross_keyword {
+                                    intrinsic_cross_transferred_main_size(
+                                        tree,
+                                        constants,
+                                        item,
+                                        cross_axis_available_space,
+                                        transferred_min_size.cross(dir),
+                                        transferred_max_size.cross(dir),
+                                    )
+                                } else {
+                                    item.aspect_ratio.zip(child_known_dimensions.cross(dir)).map(|(ratio, cross)| {
+                                        if constants.is_row { cross * ratio } else { cross / ratio }
+                                    })
+                                };
 
                                 let inner_main_size = measured_main_size.maybe_max(transferred_main_size);
 
@@ -1757,8 +2264,14 @@ fn determine_container_main_size(
                                 0.0
                             };
                             // CSS Flexbox 9.9.1 step 4: clamp by the max main size floored by the min main size.
+                            let min_main = if constants.is_column {
+                                item.resolved_minimum_main_size
+                                    .maybe_max(column_intrinsic_cross_transferred_min_height(tree, item))
+                            } else {
+                                item.resolved_minimum_main_size
+                            };
                             let size = (item.flex_basis + flex_contribution)
-                                .maybe_clamp(Some(item.resolved_minimum_main_size), item.max_size.main(constants.dir))
+                                .maybe_clamp(Some(min_main), item.max_size.main(constants.dir))
                                 + item.margin.main_axis_sum(constants.dir);
                             if floor_by_largest_item {
                                 // This floor is not in the spec: it exists for web compatibility, where a wrapping row

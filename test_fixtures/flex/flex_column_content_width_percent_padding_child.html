@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Content-sized column flex container with percentage-padding wrapping child
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="flex-direction: column; width: 320px;">
+  <div style="flex-direction: column; align-self: flex-start;">
+    <div style="width: 200px; height: 10px;"></div>
+    <div style="flex-direction: column; padding: 10%;">
+      <div>HHHH&ZeroWidthSpace;HHHH&ZeroWidthSpace;HHHH&ZeroWidthSpace;HHHH&ZeroWidthSpace;HHHH</div>
+    </div>
+  </div>
+  <div style="height: 20px;"></div>
+</div>
+
+</body>
+</html>
