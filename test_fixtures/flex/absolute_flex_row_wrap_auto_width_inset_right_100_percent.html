@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Auto-width absolutely positioned wrapping flex row with right: 100% shrinks to its min-content width
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: block; position: relative; width: 340px; height: 100px;">
+  <div style="display: flex; position: absolute; right: 100%; flex-wrap: wrap;">
+    <div style="display: block;">HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH&ZeroWidthSpace;HHHHHH</div>
+  </div>
+</div>
+
+</body>
+</html>
