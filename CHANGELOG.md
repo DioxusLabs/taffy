@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Flexbox: honor cross-axis sizing keywords when measuring item main sizes, including correct aspect-ratio transfer, box sizing, and `fit-content()` measurement limits.
+
 ## 0.17.0
 
 ### Support for Grid Lanes (#1270, #1272, #1274, #1275, #1276, #1474, #1487, #1488, #1490, #1491, #1493, #1502, #1504, #1505, #1506, #1508, #1511, #1512, #1513, #1514)

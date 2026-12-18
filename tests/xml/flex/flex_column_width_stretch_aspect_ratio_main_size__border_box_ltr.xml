@@ -1,0 +1,21 @@
+<test name="flex_column_width_stretch_aspect_ratio_main_size__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="ltr" position="absolute" flex-direction="column" width="320px">
+      <div direction="ltr" position="relative" align-self="flex-start" width="stretch" aspect-ratio="2"/>
+      <div direction="ltr" position="relative" align-self="flex-start" width="stretch" max-width="150px" aspect-ratio="2"/>
+      <div direction="ltr" position="relative" align-self="flex-start" width="stretch" max-height="50px" aspect-ratio="1"/>
+      <div direction="ltr" position="relative" align-self="flex-start" width="stretch" aspect-ratio="2" margin-left="auto"/>
+      <div direction="ltr" position="relative" aspect-ratio="2" margin-left="auto"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="320" height="445">
+      <node x="0" y="0" width="320" height="160"/>
+      <node x="0" y="160" width="150" height="75"/>
+      <node x="0" y="235" width="320" height="50"/>
+      <node x="0" y="285" width="320" height="160"/>
+      <node x="320" y="445" width="0" height="0"/>
+    </node>
+  </expectations>
+</test>

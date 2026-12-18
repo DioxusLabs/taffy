@@ -1,0 +1,15 @@
+<test name="flex_column_intrinsic_container_auto_stretch_aspect_ratio_main_size__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="ltr" position="absolute" flex-direction="column" width="max-content">
+      <div direction="ltr" position="relative" flex-grow="1" max-height="50px" aspect-ratio="1"/>
+      <div direction="ltr" position="relative" align-self="flex-start" flex-grow="1" max-height="50px" aspect-ratio="1"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="0" height="0">
+      <node x="0" y="0" width="0" height="0"/>
+      <node x="0" y="0" width="0" height="0"/>
+    </node>
+  </expectations>
+</test>
