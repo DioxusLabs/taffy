@@ -106,6 +106,9 @@ pub use crate::compute::compute_grid_lanes_layout;
 #[cfg(feature = "grid")]
 #[doc(inline)]
 pub use crate::compute::compute_grid_layout;
+#[cfg(feature = "table_layout")]
+#[doc(inline)]
+pub use crate::compute::compute_table_layout;
 pub use crate::compute::detailed_info::*;
 #[doc(inline)]
 pub use crate::compute::{
