@@ -25,6 +25,7 @@ use track_sizing::{
     determine_if_item_crosses_flexible_or_intrinsic_tracks, resolve_item_track_indexes, track_sizing_algorithm,
 };
 use types::{CellOccupancyMatrix, GridAreasMap, GridTrack, NamedLineResolver};
+use util::{AspectRatioConstraints, content_based_min_axes};
 
 use crate::sys::{DefaultCheapStr, String};
 use crate::{CheapCloneStr, GridAreaAxis, GridPlacement};
@@ -117,25 +118,38 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
-    let min_size = style
+    let direct_min_size = style
         .min_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let max_size = style
+    let direct_max_size = style
         .max_size()
         .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let preferred_size = if inputs.sizing_mode == SizingMode::InherentSize {
-        style
-            .size()
-            .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(style.aspect_ratio())
-            .maybe_add(box_sizing_adjustment)
+    let style_size = if inputs.sizing_mode == SizingMode::InherentSize {
+        style.size().maybe_resolve(parent_size, |val, basis| tree.calc(val, basis)).maybe_add(box_sizing_adjustment)
     } else {
         Size::NONE
     };
+    let constraints = AspectRatioConstraints {
+        min_size: direct_min_size,
+        max_size: direct_max_size,
+        padding_border_size,
+        box_sizing_adjustment,
+        aspect_ratio,
+    };
+    let preferred_size = constraints.resolve_inherent_size(style_size, Size { width: true, height: true });
+    let either_axis_definite = known_dimensions.width.is_some()
+        || known_dimensions.height.is_some()
+        || style_size.width.is_some()
+        || style_size.height.is_some();
+    let block_has_content_based_min =
+        content_based_min_axes(false, style.size(), style.min_size(), style.overflow()).height;
+    let (min_width, max_width) = constraints.effective_bounds(AbstractAxis::Inline, either_axis_definite, false);
+    let (min_height, max_height) =
+        constraints.effective_bounds(AbstractAxis::Block, either_axis_definite, block_has_content_based_min);
+    let min_size = Size { width: min_width, height: min_height };
+    let max_size = Size { width: max_width, height: max_height };
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -444,10 +458,15 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let initial_column_sum = columns.iter().map(|track| track.base_size).sum::<f32>();
     inner_node_size.width = inner_node_size.width.or_else(|| initial_column_sum.into());
 
+    let compute_size_needs_second_pass = run_mode == RunMode::ComputeSize
+        && outer_node_size.width.is_none()
+        && !columns.iter().any(|track| track.uses_percentage())
+        && items.iter().any(GridItem::needs_second_pass_for_compute_size);
+
     // If only the container's width has been requested then we can skip sizing the rows entirely (which avoids
     // measuring the height of every item), as column sizing is not re-run when only computing the container's size.
     // Note: the short-circuit above has already handled the case where the container's width is known.
-    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal {
+    if run_mode == RunMode::ComputeSize && inputs.axis == RequestedAxis::Horizontal && !compute_size_needs_second_pass {
         let width = (initial_column_sum + content_box_inset.horizontal_axis_sum())
             .maybe_clamp(min_size.width, max_size.width)
             .max(padding_border_size.width);
@@ -499,7 +518,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     };
 
     // If only the container's size has been requested
-    if run_mode == RunMode::ComputeSize {
+    if run_mode == RunMode::ComputeSize && !compute_size_needs_second_pass {
         return LayoutOutput::from_outer_size(container_border_box);
     }
 

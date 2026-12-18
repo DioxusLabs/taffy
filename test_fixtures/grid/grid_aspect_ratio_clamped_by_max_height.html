@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid item aspect-ratio clamped by max-height before transfer
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template-rows: 400px;">
+  <div style="height: 100%; max-height: 64px; aspect-ratio: 2;"></div>
+</div>
+
+</body>
+</html>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Grid: clamp grid container and item sizes by `min-size`/`max-size` (and padding/border floor) before transferring through `aspect-ratio` (#1421).
+
 ## 0.17.0
 
 ### Support for Grid Lanes (#1270, #1272, #1274, #1275, #1276, #1474, #1487, #1488, #1490, #1491, #1493, #1502, #1504, #1505, #1506, #1508, #1511, #1512, #1513, #1514)

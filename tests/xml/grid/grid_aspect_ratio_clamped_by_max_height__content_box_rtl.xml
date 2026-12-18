@@ -1,0 +1,13 @@
+<test name="grid_aspect_ratio_clamped_by_max_height__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" grid-template-rows="400px">
+      <div box-sizing="content-box" direction="rtl" position="relative" height="100%" max-height="64px" aspect-ratio="2"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="128" height="400" resolved-rows="400px" resolved-columns="128px">
+      <node x="0" y="0" width="128" height="64"/>
+    </node>
+  </expectations>
+</test>

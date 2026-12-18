@@ -1,9 +1,10 @@
 //! Alignment of tracks and final positioning of items
 use super::types::GridTrack;
+use super::util::{AspectRatioConstraints, content_based_min_axes, resolve_definite_axes};
 use crate::compute::common::alignment::{
     apply_alignment_fallback, child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
 };
-use crate::geometry::{InBothAbsAxis, Line, Point, Rect, Size};
+use crate::geometry::{AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
 use crate::style::{
     AlignContent, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CoreStyle, GridItemStyle, Overflow,
     Position,
@@ -152,59 +153,20 @@ pub(super) fn align_and_position_item(
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
 
     let size_style = style.size();
-    let inherent_size = size_style
+    let min_size_style = style.min_size();
+    let style_size = size_style
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-    let min_size = style
-        .min_size()
+    let min_size = min_size_style
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
-        .maybe_add(box_sizing_adjustment)
-        .or(padding_border_size.map(Some))
-        .maybe_max(padding_border_size)
-        .maybe_apply_aspect_ratio(aspect_ratio);
+        .maybe_add(box_sizing_adjustment);
     let max_size = style
         .max_size()
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
-        .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
-
-    // Resolve `normal` alignment (the default if alignment is set on neither the parent or the node itself)
-    // Note: if the child has a preferred aspect ratio but neither width or height are set, then the width is stretched
-    // and the then height is calculated from the width according the aspect ratio
-    // Replaced elements are not stretched: they are sized as for `start`.
-    // See: https://www.w3.org/TR/css-grid-1/#grid-item-sizing
-    let alignment_styles = InBothAbsAxis {
-        horizontal: match justify_self.keyword {
-            AlignItemsKeyword::Normal => {
-                if normal_as_start.horizontal
-                    || inherent_size.width.is_some()
-                    || size_style.width.is_sizing_keyword()
-                    || is_replaced
-                {
-                    AlignSelf::START
-                } else {
-                    AlignSelf::STRETCH
-                }
-            }
-            _ => justify_self,
-        },
-        vertical: match align_self.keyword {
-            AlignItemsKeyword::Normal => {
-                if normal_as_start.vertical
-                    || inherent_size.height.is_some()
-                    || size_style.height.is_sizing_keyword()
-                    || aspect_ratio.is_some()
-                    || is_replaced
-                {
-                    AlignSelf::START
-                } else {
-                    AlignSelf::STRETCH
-                }
-            }
-            _ => align_self,
-        },
-    };
+    let constraints =
+        AspectRatioConstraints { min_size, max_size, padding_border_size, box_sizing_adjustment, aspect_ratio };
+    let content_min = content_based_min_axes(is_replaced, size_style, min_size_style, overflow);
 
     // Note: This is not a bug. It is part of the CSS spec that both horizontal and vertical margins
     // resolve against the WIDTH of the grid area.
@@ -220,9 +182,11 @@ pub(super) fn align_and_position_item(
     };
 
     // A size that is a sizing keyword (min-content, max-content, fit-content,
-    // fit-content(...), stretch) either resolves to an exact size or is resolved
-    // by measuring the item under the corresponding available space constraint
-    let keyword_width = inherent_size.width.is_none().then(|| {
+    // fit-content(...), stretch) either resolves to an exact definite size or is resolved
+    // by measuring the item under the corresponding available space constraint.
+    let width_is_keyword = size_style.width.is_sizing_keyword();
+    let height_is_keyword = size_style.height.is_sizing_keyword();
+    let keyword_width = style_size.width.is_none().then(|| {
         resolve_sizing_keyword(
             size_style.width,
             Some(grid_area_minus_item_margins_size.width),
@@ -230,7 +194,7 @@ pub(super) fn align_and_position_item(
             |val, basis| tree.calc(val, basis),
         )
     });
-    let keyword_height = inherent_size.height.is_none().then(|| {
+    let keyword_height = style_size.height.is_none().then(|| {
         resolve_sizing_keyword(
             size_style.height,
             Some(grid_area_minus_item_margins_size.height),
@@ -238,6 +202,65 @@ pub(super) fn align_and_position_item(
             |val, basis| tree.calc(val, basis),
         )
     });
+
+    let definite = resolve_definite_axes(
+        style_size,
+        size_style,
+        Size { width: &keyword_width, height: &keyword_height },
+        grid_area_minus_item_margins_size.map(Some),
+        Size {
+            width: margin.left.is_some() && margin.right.is_some(),
+            height: margin.top.is_some() && margin.bottom.is_some(),
+        },
+        Size { width: justify_self, height: align_self },
+        !position.is_out_of_flow(),
+    );
+    let height_is_intrinsic_keyword = matches!(keyword_height, Some(Some(SizingKeywordResolution::Measure(_))));
+    let allow_transfer_to = Size { width: true, height: true };
+    let mut inherent_size = constraints.resolve_inherent_size(definite, allow_transfer_to);
+
+    if definite.width.is_none()
+        && definite.height.is_some()
+        && aspect_ratio.is_some()
+        && content_min.width
+        && !position.is_out_of_flow()
+    {
+        inherent_size =
+            constraints.apply_content_based_min(tree, node, inherent_size, AbstractAxis::Inline, containing_block_size);
+    }
+
+    // Resolve `normal` alignment (the default if alignment is set on neither the parent or the node itself)
+    // Note: if the child has a preferred aspect ratio but neither width or height are set, then the width is stretched
+    // and then the height is calculated from the width according to the aspect ratio.
+    // Replaced elements are not stretched: they are sized as for `start`.
+    // See: https://www.w3.org/TR/css-grid-1/#grid-item-sizing
+    let alignment_styles = InBothAbsAxis {
+        horizontal: match justify_self.keyword {
+            AlignItemsKeyword::Normal => {
+                if normal_as_start.horizontal || inherent_size.width.is_some() || width_is_keyword || is_replaced {
+                    AlignSelf::START
+                } else {
+                    AlignSelf::STRETCH
+                }
+            }
+            _ => justify_self,
+        },
+        vertical: match align_self.keyword {
+            AlignItemsKeyword::Normal => {
+                if normal_as_start.vertical
+                    || inherent_size.height.is_some()
+                    || height_is_keyword
+                    || aspect_ratio.is_some()
+                    || is_replaced
+                {
+                    AlignSelf::START
+                } else {
+                    AlignSelf::STRETCH
+                }
+            }
+            _ => align_self,
+        },
+    };
 
     // If both axes need to be measured then resolve them with a single measure call
     let keyword_measured_size: Size<Option<f32>> = match (&keyword_width, &keyword_height) {
@@ -259,107 +282,135 @@ pub(super) fn align_and_position_item(
 
     // If node is absolutely positioned and width is not set explicitly, then deduce it
     // from left, right and container_content_box if both are set.
-    let width = inherent_size.width.or_else(|| {
-        // Apply width derived from both the left and right properties of an absolutely
-        // positioned element being set
-        if position.is_out_of_flow() {
-            if let (Some(left), Some(right)) = (inset_horizontal.start, inset_horizontal.end) {
-                return Some(f32_max(grid_area_minus_item_margins_size.width - left - right, 0.0));
+    let auto_width = inherent_size
+        .width
+        .is_none()
+        .then(|| {
+            // Apply width derived from both the left and right properties of an absolutely
+            // positioned element being set
+            if position.is_out_of_flow() {
+                if let (Some(left), Some(right)) = (inset_horizontal.start, inset_horizontal.end) {
+                    return Some(f32_max(grid_area_minus_item_margins_size.width - left - right, 0.0));
+                }
             }
-        }
 
-        if let Some(Some(resolution)) = keyword_width {
-            return Some(match resolution {
-                SizingKeywordResolution::Exact(width) => width,
-                SizingKeywordResolution::Measure(available_width) => keyword_measured_size.width.unwrap_or_else(|| {
+            if let Some(Some(SizingKeywordResolution::Measure(available_width))) = keyword_width {
+                return Some(keyword_measured_size.width.unwrap_or_else(|| {
                     tree.measure_child_size(
                         node,
-                        Size::NONE,
+                        Size { width: None, height: inherent_size.height },
                         containing_block_size,
                         Size {
                             width: available_width,
-                            height: AvailableSpace::Definite(grid_area_minus_item_margins_size.height),
+                            height: inherent_size
+                                .height
+                                .map(AvailableSpace::Definite)
+                                .unwrap_or(AvailableSpace::Definite(grid_area_minus_item_margins_size.height)),
                         },
                         SizingMode::InherentSize,
                         AbsoluteAxis::Horizontal,
                         Line::FALSE,
                     )
-                }),
-            });
-        }
+                }));
+            }
 
-        // Apply width based on stretch alignment if:
-        //  - Alignment style is "stretch"
-        //  - The node is not absolutely positioned
-        //  - The node does not have auto margins in this axis.
-        if margin.left.is_some()
-            && margin.right.is_some()
-            && alignment_styles.horizontal == AlignSelf::STRETCH
-            && !position.is_out_of_flow()
-        {
-            return Some(grid_area_minus_item_margins_size.width);
-        }
+            // Apply width based on stretch alignment if:
+            //  - Alignment style is "stretch"
+            //  - The node is not absolutely positioned
+            //  - The node does not have auto margins in this axis.
+            if margin.left.is_some()
+                && margin.right.is_some()
+                && alignment_styles.horizontal == AlignSelf::STRETCH
+                && !position.is_out_of_flow()
+            {
+                return Some(grid_area_minus_item_margins_size.width);
+            }
 
-        None
-    });
-
-    // Reapply aspect ratio after stretch and absolute position width adjustments
-    let Size { width, height } = Size { width, height: inherent_size.height }.maybe_apply_aspect_ratio(aspect_ratio);
+            None
+        })
+        .flatten();
+    let Size { width, height } = constraints.clamp_axis_and_transfer(
+        inherent_size,
+        AbstractAxis::Inline,
+        auto_width,
+        inherent_size.height.is_some(),
+        false,
+        allow_transfer_to.height,
+    );
 
     // A height measured from the item's contents is not definite, so percentages within the item
     // must not resolve against it.
-    let mut height_is_definite = true;
-    let height = height.or_else(|| {
-        if position.is_out_of_flow() {
-            if let (Some(top), Some(bottom)) = (inset_vertical.start, inset_vertical.end) {
-                return Some(f32_max(grid_area_minus_item_margins_size.height - top - bottom, 0.0));
-            }
-        }
-
-        if let Some(Some(resolution)) = keyword_height {
-            return Some(match resolution {
-                SizingKeywordResolution::Exact(height) => height,
-                SizingKeywordResolution::Measure(available_height) => {
-                    height_is_definite = false;
-                    keyword_measured_size.height.unwrap_or_else(|| {
-                        tree.measure_child_size(
-                            node,
-                            Size { width, height: None },
-                            containing_block_size,
-                            Size {
-                                width: width
-                                    .map(AvailableSpace::Definite)
-                                    .unwrap_or(AvailableSpace::Definite(grid_area_minus_item_margins_size.width)),
-                                height: available_height,
-                            },
-                            SizingMode::InherentSize,
-                            AbsoluteAxis::Vertical,
-                            Line::FALSE,
-                        )
-                    })
+    let mut height_is_definite = !height_is_intrinsic_keyword;
+    let Size { width, height } = if height_is_intrinsic_keyword
+        && definite.height.is_none()
+        && width.is_some()
+        && height.is_some()
+        && aspect_ratio.is_some()
+        && content_min.height
+        && !position.is_out_of_flow()
+    {
+        constraints.apply_content_based_min(
+            tree,
+            node,
+            Size { width, height },
+            AbstractAxis::Block,
+            containing_block_size,
+        )
+    } else {
+        Size { width, height }
+    };
+    let auto_height = height
+        .is_none()
+        .then(|| {
+            if position.is_out_of_flow() {
+                if let (Some(top), Some(bottom)) = (inset_vertical.start, inset_vertical.end) {
+                    return Some(f32_max(grid_area_minus_item_margins_size.height - top - bottom, 0.0));
                 }
-            });
-        }
+            }
 
-        // Apply height based on stretch alignment if:
-        //  - Alignment style is "stretch"
-        //  - The node is not absolutely positioned
-        //  - The node does not have auto margins in this axis.
-        if margin.top.is_some()
-            && margin.bottom.is_some()
-            && alignment_styles.vertical == AlignSelf::STRETCH
-            && !position.is_out_of_flow()
-        {
-            return Some(grid_area_minus_item_margins_size.height);
-        }
+            if let Some(Some(SizingKeywordResolution::Measure(available_height))) = keyword_height {
+                height_is_definite = false;
+                return Some(keyword_measured_size.height.unwrap_or_else(|| {
+                    tree.measure_child_size(
+                        node,
+                        Size { width, height: None },
+                        containing_block_size,
+                        Size {
+                            width: width
+                                .map(AvailableSpace::Definite)
+                                .unwrap_or(AvailableSpace::Definite(grid_area_minus_item_margins_size.width)),
+                            height: available_height,
+                        },
+                        SizingMode::InherentSize,
+                        AbsoluteAxis::Vertical,
+                        Line::FALSE,
+                    )
+                }));
+            }
 
-        None
-    });
-    // Reapply aspect ratio after stretch and absolute position height adjustments
-    let Size { width, height } = Size { width, height }.maybe_apply_aspect_ratio(aspect_ratio);
+            // Apply height based on stretch alignment if:
+            //  - Alignment style is "stretch"
+            //  - The node is not absolutely positioned
+            //  - The node does not have auto margins in this axis.
+            if margin.top.is_some()
+                && margin.bottom.is_some()
+                && alignment_styles.vertical == AlignSelf::STRETCH
+                && !position.is_out_of_flow()
+            {
+                return Some(grid_area_minus_item_margins_size.height);
+            }
 
-    // Clamp size by min and max width/height
-    let Size { width, height } = Size { width, height }.maybe_clamp(min_size, max_size);
+            None
+        })
+        .flatten();
+    let Size { width, height } = constraints.clamp_axis_and_transfer(
+        Size { width, height },
+        AbstractAxis::Block,
+        auto_height,
+        width.is_some(),
+        content_min.height,
+        allow_transfer_to.width,
+    );
 
     // Layout node
     let size = if position.is_out_of_flow() && (width.is_none() || height.is_none()) {
@@ -391,7 +442,22 @@ pub(super) fn align_and_position_item(
     );
 
     // Resolve final size
-    let Size { width, height } = size.unwrap_or(layout_output.size).maybe_clamp(min_size, max_size);
+    let Size { width, height } = Size {
+        width: size.width.unwrap_or_else(|| {
+            if size.height.is_some() {
+                constraints.clamp_direct(layout_output.size.width, AbstractAxis::Inline)
+            } else {
+                constraints.clamp_auto(layout_output.size.width, AbstractAxis::Inline, false)
+            }
+        }),
+        height: size.height.unwrap_or_else(|| {
+            if size.width.is_some() {
+                constraints.clamp_direct(layout_output.size.height, AbstractAxis::Block)
+            } else {
+                constraints.clamp_auto(layout_output.size.height, AbstractAxis::Block, content_min.height)
+            }
+        }),
+    };
 
     let (x, x_margin) = align_item_within_area(
         Line { start: grid_area.left, end: grid_area.right },
