@@ -1,7 +1,5 @@
 //! Computes the [flexbox](https://css-tricks.com/snippets/css/a-guide-to-flexbox/) layout algorithm on [`TaffyTree`](crate::TaffyTree) according to the [spec](https://www.w3.org/TR/css-flexbox-1/)
-use crate::compute::common::alignment::{
-    child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
-};
+use crate::compute::common::alignment::{child_baseline, compute_alignment_offset, resolve_self_alignment_safety};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
@@ -2177,8 +2175,8 @@ fn calculate_children_base_lines(
             );
 
             let height = measured_size_and_baselines.size.height;
-            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
-                .unwrap_or(height);
+            let baseline =
+                child_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y).unwrap_or(height);
 
             child.baseline = baseline + child.margin.top;
         }
@@ -2671,7 +2669,7 @@ fn calculate_flex_item(
         + cross_relative_inset;
 
     let inner_baseline =
-        child_first_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height);
+        child_baseline(layout_output.baselines.first, size.height, item.overflow.y).unwrap_or(size.height);
     if direction.is_row() {
         let baseline_offset_cross =
             total_offset_cross + item.offset_cross + effective_line_offset_cross + item.margin.cross_start(direction);

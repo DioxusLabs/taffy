@@ -15,7 +15,7 @@ use super::types::{GridAreasMap, GridItem, GridTrack, NamedLineResolver, OriginZ
 use super::{
     DetailedGridTracksInfo, GridContainerConstants, GridLineNames, MAX_GRID_TRACKS, compute_container_constants,
 };
-use crate::compute::common::alignment::child_first_baseline;
+use crate::compute::common::alignment::child_baseline;
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
@@ -552,7 +552,7 @@ fn measure_margin_box_baselines(
                 Line::FALSE,
             );
             let height = output.size.height;
-            child_first_baseline(output.baselines.first, height, item.overflow.y).unwrap_or(height)
+            child_baseline(output.baselines.first, height, item.overflow.y).unwrap_or(height)
                 + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis))
         }));
     }
@@ -1806,7 +1806,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             },
         };
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
-        let (overflow_contribution, y_position, height, baseline) = align_and_position_item(
+        let (overflow_contribution, y_position, height, baselines) = align_and_position_item(
             tree,
             item.node,
             order as u32,
@@ -1824,7 +1824,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         );
         item.y_position = y_position;
         item.height = height;
-        item.baseline = baseline;
+        item.baseline = baselines.first;
 
         #[cfg(feature = "content_size")]
         {
