@@ -692,6 +692,7 @@ impl ItemGroup {
             align_self: AlignSelf::START,
             justify_self: AlignSelf::START,
             baseline: None,
+            last_baseline: None,
             baseline_shim: 0.0,
             row_indexes,
             column_indexes,
