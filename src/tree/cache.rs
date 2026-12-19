@@ -1,9 +1,9 @@
 //! A cache for storing the results of layout computation
 
+use crate::RequestedAxis;
 use crate::geometry::Size;
 use crate::style::AvailableSpace;
 use crate::tree::{CollapsibleMarginSet, LayoutInput, LayoutOutput, RunMode, SizingMode};
-use crate::RequestedAxis;
 use core::sync::atomic::{AtomicU16, Ordering};
 
 /// The number of cache entries for each node in the tree
@@ -87,7 +87,9 @@ struct CacheKey {
 
 impl CacheKey {
     #[inline(always)]
-    /// Return the parent size with the extra bits that encode the requested axis masked out
+    /// Return the parent size with the extra bits that encode the requested axis masked out.
+    /// Both axes are compared: a node's size can depend on the parent's height (e.g. percentage
+    /// heights), so keying on the x-axis alone would return stale size-only results.
     fn parent_size(&self) -> u64 {
         self.parent_size & NON_SIGN_BITS_MASK
     }
