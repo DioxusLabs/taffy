@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod caching {
     use taffy::prelude::*;
-    use taffy_test_helpers::{TestNodeContext, new_test_tree, test_measure_function};
+    use taffy_test_helpers::{new_test_tree, test_measure_function, TestNodeContext};
 
     const NODE_CONTEXT: TestNodeContext = TestNodeContext::fixed(50.0, 50.0);
 
@@ -280,5 +280,85 @@ mod caching {
         taffy.compute_layout_with_measure(lanes, Size::MAX_CONTENT, test_measure_function).unwrap();
         assert_eq!(taffy.layout(leaf).unwrap().size, Size { width: 50.0, height: 20.0 });
         assert_eq!(taffy.get_node_context_mut(leaf).unwrap().count, 3);
+    }
+
+    #[test]
+    #[cfg(feature = "flexbox")]
+    fn absolute_percentage_max_height_tracks_containing_block_height() {
+        fn height(warm: bool) -> f32 {
+            let mut tree: TaffyTree<()> = TaffyTree::new();
+            let content = tree
+                .new_leaf(Style {
+                    size: Size { width: length(80.0), height: length(150.0) },
+                    flex_shrink: 0.0,
+                    ..Default::default()
+                })
+                .unwrap();
+            let abs = tree
+                .new_with_children(
+                    Style {
+                        position: Position::Absolute,
+                        flex_direction: FlexDirection::Column,
+                        size: Size { width: length(80.0), height: Dimension::max_content() },
+                        max_size: Size { width: auto(), height: percent(0.5) },
+                        ..Default::default()
+                    },
+                    &[content],
+                )
+                .unwrap();
+            let cb = |h: f32| Style {
+                display: Display::Flex,
+                size: Size { width: length(300.0), height: length(h) },
+                ..Default::default()
+            };
+            let root = tree.new_with_children(cb(if warm { 100.0 } else { 200.0 }), &[abs]).unwrap();
+            tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+            if warm {
+                tree.set_style(root, cb(200.0)).unwrap();
+                tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+            }
+            tree.layout(abs).unwrap().size.height
+        }
+        assert_eq!(height(false), 100.0);
+        assert_eq!(height(true), height(false));
+    }
+
+    #[test]
+    #[cfg(all(feature = "grid", feature = "flexbox"))]
+    fn grid_item_percentage_min_height_tracks_row_height() {
+        fn height(warm: bool) -> f32 {
+            let mut tree: TaffyTree<()> = TaffyTree::new();
+            let content = tree
+                .new_leaf(Style { size: Size { width: length(80.0), height: length(30.0) }, ..Default::default() })
+                .unwrap();
+            let item = tree
+                .new_with_children(
+                    Style {
+                        display: Display::Flex,
+                        flex_direction: FlexDirection::Column,
+                        align_self: Some(AlignSelf::START),
+                        size: Size { width: length(80.0), height: Dimension::max_content() },
+                        min_size: Size { width: auto(), height: percent(0.5) },
+                        ..Default::default()
+                    },
+                    &[content],
+                )
+                .unwrap();
+            let grid = |row: f32| Style {
+                display: Display::Grid,
+                grid_template_columns: vec![length(300.0)],
+                grid_template_rows: vec![length(row)],
+                ..Default::default()
+            };
+            let root = tree.new_with_children(grid(if warm { 200.0 } else { 100.0 }), &[item]).unwrap();
+            tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+            if warm {
+                tree.set_style(root, grid(100.0)).unwrap();
+                tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+            }
+            tree.layout(item).unwrap().size.height
+        }
+        assert_eq!(height(false), 50.0);
+        assert_eq!(height(true), height(false));
     }
 }
