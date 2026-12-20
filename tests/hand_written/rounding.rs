@@ -72,3 +72,29 @@ fn fractional_gaps_at_large_main_axis_offsets() {
         }
     }
 }
+
+#[cfg(feature = "flexbox")]
+#[test]
+fn equal_flex_grow_children_land_on_rounded_boundaries() {
+    // 8824 split 73 ways is not an integer. Each child's rounded edge should
+    // be round(i * 8824 / 73); f32 accumulation put child 69 at 8341, not 8340.
+    const WIDTH: f32 = 8824.0;
+    const COUNT: usize = 73;
+    let mut tree = new_test_tree();
+    let children =
+        (0..COUNT).map(|_| tree.new_leaf(Style { flex_grow: 1.0, ..Default::default() }).unwrap()).collect::<Vec<_>>();
+    let root = tree
+        .new_with_children(
+            Style { size: Size { width: length(WIDTH), height: length(10.0) }, ..Default::default() },
+            &children,
+        )
+        .unwrap();
+    tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+    for (i, child) in children.into_iter().enumerate() {
+        let layout = tree.layout(child).unwrap();
+        let start = (i as f64 * f64::from(WIDTH) / COUNT as f64).round() as f32;
+        let end = ((i + 1) as f64 * f64::from(WIDTH) / COUNT as f64).round() as f32;
+        assert_eq!(layout.location.x, start, "item {i} start");
+        assert_eq!(layout.size.width, end - start, "item {i} width");
+    }
+}
