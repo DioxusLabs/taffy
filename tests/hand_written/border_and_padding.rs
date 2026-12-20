@@ -109,3 +109,33 @@ fn vertical_border_and_padding_percentage_values_use_available_space_correctly()
     assert_eq!(layout.size.width, 200.0);
     assert_eq!(layout.size.height, 200.0);
 }
+
+#[test]
+#[cfg(feature = "flexbox")]
+fn flex_border_box_item_is_floored_at_padding_while_shrinking() {
+    let mut t = new_test_tree();
+    let item = |shrink: f32| Style {
+        flex_basis: length(100.0),
+        flex_shrink: shrink,
+        min_size: Size { width: length(0.0), height: auto() },
+        ..Default::default()
+    };
+    let a = t
+        .new_leaf(Style {
+            box_sizing: BoxSizing::BorderBox,
+            padding: Rect { left: length(5.0), right: length(5.0), top: zero(), bottom: zero() },
+            ..item(3.0)
+        })
+        .unwrap();
+    let b = t.new_leaf(item(1.0)).unwrap();
+    let c = t.new_leaf(item(1.0)).unwrap();
+    let row = t
+        .new_with_children(
+            Style { size: Size { width: length(30.0), height: length(10.0) }, ..Default::default() },
+            &[a, b, c],
+        )
+        .unwrap();
+    t.compute_layout(row, Size::MAX_CONTENT).unwrap();
+    let widths: Vec<f32> = [a, b, c].iter().map(|n| t.layout(*n).unwrap().size.width).collect();
+    assert_eq!(widths, vec![10.0, 10.0, 10.0]);
+}
