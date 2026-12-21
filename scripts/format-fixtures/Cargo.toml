@@ -7,4 +7,4 @@ edition = "2024"
 
 [dependencies]
 regex = "1.8.1"
-walkdir = "2.3.3"
+walkdir = "3.1.1"
