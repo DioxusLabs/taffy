@@ -22,8 +22,8 @@ use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Re
 use crate::style::{AlignSelf, GridLanesDirection, OriginZeroGridPlacement};
 use crate::sys::{DefaultCheapStr, String};
 use crate::tree::{
-    AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-    OofCandidates, OofPositioningArea, RunMode, SizingMode,
+    AxisStaticPosition, Baselines, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutInput, LayoutOutput,
+    LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates, OofPositioningArea, RunMode,
 };
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
@@ -543,14 +543,8 @@ fn measure_margin_box_baselines(
     let mut baselines = Vec::with_capacity(items.len());
     for item in items.iter() {
         baselines.push(item.participates_in_baseline_alignment().then(|| {
-            let output = tree.perform_child_layout(
-                item.node,
-                Size::NONE,
-                inner_node_size,
-                Size::MAX_CONTENT,
-                SizingMode::InherentSize,
-                Line::FALSE,
-            );
+            let output =
+                tree.perform_child_layout(item.node, Size::NONE, inner_node_size, Size::MAX_CONTENT, Line::FALSE);
             let height = output.size.height;
             child_first_baseline(output.baselines.first, height, item.overflow.y).unwrap_or(height)
                 + item.margin.top.resolve_or_zero(inner_node_size.width, |val, basis| tree.calc(val, basis))
@@ -1041,9 +1035,31 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     node: NodeId,
     inputs: LayoutInput,
 ) -> LayoutOutput {
+    compute_grid_lanes::<Tree, false, false>(tree, node, inputs)
+}
+
+/// Measure the content-box intrinsic widths of a grid lanes container.
+pub fn compute_grid_lanes_intrinsic_widths<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: IntrinsicWidthsInput,
+) -> IntrinsicWidthsOutput {
+    let min =
+        compute_grid_lanes::<Tree, true, false>(tree, node, inputs.layout_input(AvailableSpace::MinContent)).size.width;
+    let max =
+        compute_grid_lanes::<Tree, true, false>(tree, node, inputs.layout_input(AvailableSpace::MaxContent)).size.width;
+    crate::compute::intrinsic::widths(min, max, true)
+}
+
+/// Shared grid lanes placement and track sizing for layout and intrinsic measurement.
+pub(crate) fn compute_grid_lanes<Tree: LayoutGridContainer, const INTRINSIC: bool, const FLEX_ITEM: bool>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
     let mut style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, INTRINSIC, FLEX_ITEM);
     let GridContainerConstants {
         direction,
         contain,
@@ -1893,14 +1909,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         if child_style.box_generation_mode() == BoxGenerationMode::None {
             drop(child_style);
             tree.set_unrounded_layout(child, &Layout::with_order(order));
-            tree.perform_child_layout(
-                child,
-                Size::NONE,
-                Size::NONE,
-                Size::MAX_CONTENT,
-                SizingMode::InherentSize,
-                Line::FALSE,
-            );
+            tree.perform_child_layout(child, Size::NONE, Size::NONE, Size::MAX_CONTENT, Line::FALSE);
             order += 1;
             return;
         }

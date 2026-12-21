@@ -126,7 +126,10 @@
 //! }
 //! ```
 //!
-use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
+use super::{
+    DetailedLayoutInfo, IntrinsicSizes, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout, LayoutInput, LayoutOutput,
+    NodeId, RequestedAxis, RunMode,
+};
 use crate::CheapCloneStr;
 use crate::debug::debug_log;
 use crate::geometry::{AbsoluteAxis, Line, Size};
@@ -186,9 +189,8 @@ pub trait LayoutPartialTree: TraversePartialTree {
 
     /// Get core style
     ///
-    /// Only called for the node being laid out, never for its children (those go through the
-    /// `get_*_child_style` methods), so it may be expressed in the node's own axes while child
-    /// styles are expressed in the axes of the node laying them out.
+    /// The generic sizing helpers also use this for children. Container-specific styling is
+    /// exposed by the respective `get_*_child_style` methods.
     fn get_core_container_style(&self, node_id: NodeId) -> Self::CoreContainerStyle<'_>;
 
     /// Resolve a `calc()` value (identified by the [`CalcHandle`] it was created with) against a percentage basis
@@ -204,6 +206,9 @@ pub trait LayoutPartialTree: TraversePartialTree {
 
     /// Compute the specified node's size or full layout given the specified constraints
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput;
+
+    /// Compute the child's content-box intrinsic widths without applying its own sizing styles.
+    fn compute_intrinsic_widths(&mut self, node_id: NodeId, inputs: IntrinsicWidthsInput) -> IntrinsicWidthsOutput;
 }
 
 /// Extends [`LayoutPartialTree`] with the operations needed by the out-of-flow positioning pass
@@ -269,6 +274,14 @@ pub trait CacheTree {
 
     /// Clear all cache entries for the node
     fn cache_clear(&mut self, node_id: NodeId);
+
+    /// Retrieve intrinsic widths that do not depend on block-axis constraints.
+    fn cache_get_intrinsic_widths(&self, _node_id: NodeId) -> Option<IntrinsicSizes> {
+        None
+    }
+
+    /// Store intrinsic widths that do not depend on block-axis constraints.
+    fn cache_store_intrinsic_widths(&mut self, _node_id: NodeId, _sizes: IntrinsicSizes) {}
 }
 
 /// Trait used by the `round_layout` method which takes a tree of unrounded float-valued layouts and performs
@@ -324,6 +337,14 @@ pub trait LayoutFlexboxContainer: LayoutPartialTree {
     ///
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_>;
+
+    /// Measure or lay out an item after flex sizing has accounted for its preferred sizes.
+    ///
+    /// Implementations should not resolve the item's preferred sizes a second time. In
+    /// particular, an axis intentionally left unresolved is a content measurement.
+    fn compute_flex_item_layout(&mut self, child_node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
+        self.compute_child_layout(child_node_id, inputs)
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -407,7 +428,7 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
 
 /// A private trait which allows us to add extra convenience methods to types which implement
 /// LayoutTree without making those methods public.
-pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
+pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree + Sized {
     /// Compute the size of the node given the specified constraints
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
@@ -417,25 +438,19 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
         known_dimensions: Size<Option<f32>>,
         parent_size: Size<Option<f32>>,
         available_space: Size<AvailableSpace>,
-        sizing_mode: SizingMode,
         axis: AbsoluteAxis,
         vertical_margins_are_collapsible: Line<bool>,
     ) -> f32 {
-        self.compute_child_layout(
-            node_id,
-            LayoutInput {
-                known_dimensions,
-                known_dimensions_are_definite: Size { width: true, height: true },
-                parent_size,
-                available_space,
-                sizing_mode,
-                axis: axis.into(),
-                run_mode: RunMode::ComputeSize,
-                vertical_margins_are_collapsible,
-            },
-        )
-        .size
-        .get_abs(axis)
+        let inputs = LayoutInput {
+            known_dimensions,
+            known_dimensions_are_definite: Size { width: true, height: true },
+            parent_size,
+            available_space,
+            axis: axis.into(),
+            run_mode: RunMode::ComputeSize,
+            vertical_margins_are_collapsible,
+        };
+        self.compute_child_layout(node_id, inputs).size.get_abs(axis)
     }
 
     /// Compute the size of the node given the specified constraints
@@ -447,23 +462,18 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
         known_dimensions: Size<Option<f32>>,
         parent_size: Size<Option<f32>>,
         available_space: Size<AvailableSpace>,
-        sizing_mode: SizingMode,
         vertical_margins_are_collapsible: Line<bool>,
     ) -> Size<f32> {
-        self.compute_child_layout(
-            node_id,
-            LayoutInput {
-                known_dimensions,
-                known_dimensions_are_definite: Size { width: true, height: true },
-                parent_size,
-                available_space,
-                sizing_mode,
-                axis: RequestedAxis::Both,
-                run_mode: RunMode::ComputeSize,
-                vertical_margins_are_collapsible,
-            },
-        )
-        .size
+        let inputs = LayoutInput {
+            known_dimensions,
+            known_dimensions_are_definite: Size { width: true, height: true },
+            parent_size,
+            available_space,
+            axis: RequestedAxis::Both,
+            run_mode: RunMode::ComputeSize,
+            vertical_margins_are_collapsible,
+        };
+        self.compute_child_layout(node_id, inputs).size
     }
 
     /// Perform a full layout on the node given the specified constraints
@@ -474,22 +484,18 @@ pub(crate) trait LayoutPartialTreeExt: LayoutPartialTree {
         known_dimensions: Size<Option<f32>>,
         parent_size: Size<Option<f32>>,
         available_space: Size<AvailableSpace>,
-        sizing_mode: SizingMode,
         vertical_margins_are_collapsible: Line<bool>,
     ) -> LayoutOutput {
-        self.compute_child_layout(
-            node_id,
-            LayoutInput {
-                known_dimensions,
-                known_dimensions_are_definite: Size { width: true, height: true },
-                parent_size,
-                available_space,
-                sizing_mode,
-                axis: RequestedAxis::Both,
-                run_mode: RunMode::PerformLayout,
-                vertical_margins_are_collapsible,
-            },
-        )
+        let inputs = LayoutInput {
+            known_dimensions,
+            known_dimensions_are_definite: Size { width: true, height: true },
+            parent_size,
+            available_space,
+            axis: RequestedAxis::Both,
+            run_mode: RunMode::PerformLayout,
+            vertical_margins_are_collapsible,
+        };
+        self.compute_child_layout(node_id, inputs)
     }
 
     /// Alias to `resolve_calc_value` with a shorter function name

@@ -22,6 +22,7 @@
 //! | [`print_tree`](crate::print_tree) | [`PrintTree`](crate::PrintTree)                                                                                                                                                                    | Print a debug representation of a node tree and it's computed layout |
 //!
 pub(crate) mod common;
+pub(crate) mod intrinsic;
 pub(crate) mod leaf;
 pub(crate) mod oof;
 
@@ -37,20 +38,23 @@ pub(crate) mod flexbox;
 #[cfg(feature = "grid")]
 pub(crate) mod grid;
 
-pub use leaf::compute_leaf_layout;
+pub use leaf::{compute_leaf_intrinsic_widths, compute_leaf_layout};
 pub use oof::{OofLayoutResult, compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset};
 
 #[cfg(feature = "block_layout")]
-pub use self::block::{BlockContext, BlockFormattingContext, compute_block_align_content_offset, compute_block_layout};
+pub use self::block::{
+    BlockContext, BlockFormattingContext, compute_block_align_content_offset, compute_block_intrinsic_widths,
+    compute_block_layout,
+};
 
 #[cfg(feature = "flexbox")]
-pub use self::flexbox::compute_flexbox_layout;
+pub use self::flexbox::{compute_flexbox_intrinsic_widths, compute_flexbox_layout};
 
 #[cfg(feature = "grid")]
-pub use self::grid::compute_grid_layout;
+pub use self::grid::{compute_grid_intrinsic_widths, compute_grid_layout};
 
 #[cfg(feature = "grid_lanes")]
-pub use self::grid::compute_grid_lanes_layout;
+pub use self::grid::{compute_grid_lanes_intrinsic_widths, compute_grid_lanes_layout};
 
 #[cfg(feature = "float_layout")]
 pub use self::block::FloatMark;
@@ -60,8 +64,9 @@ pub use self::float::{BfcSlot, ContentSlot, FloatContext, FloatIntrinsicWidthCal
 use crate::geometry::{Line, Point, Size};
 use crate::style::{AvailableSpace, ContainingBlockClaims, CoreStyle, Overflow, Position};
 use crate::tree::{
-    AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, Layout, LayoutInput, LayoutOutput, LayoutPartialTree,
-    LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates, RequestedAxis, RoundTree, RunMode, SizingMode,
+    AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, IntrinsicWidthsInput, IntrinsicWidthsOutput, Layout,
+    LayoutInput, LayoutOutput, LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates,
+    RequestedAxis, RoundTree, RunMode,
 };
 use crate::util::ResolveOrZero;
 use crate::util::debug::{debug_log, debug_log_node, debug_pop_node, debug_push_node};
@@ -264,7 +269,6 @@ fn compute_in_flow_root_layout(
         known_dimensions_are_definite: Size { width: true, height: true },
         parent_size: available_space.into_options(),
         available_space: root_available_space,
-        sizing_mode: SizingMode::InherentSize,
         axis: RequestedAxis::Both,
         run_mode: RunMode::PerformLayout,
         vertical_margins_are_collapsible: Line::FALSE,
@@ -342,10 +346,23 @@ pub fn compute_cached_layout<Tree: CacheTree + ?Sized, ComputeFunction>(
 where
     ComputeFunction: FnOnce(&mut Tree, NodeId, LayoutInput) -> LayoutOutput,
 {
+    compute_cached_layout_with(tree, node, inputs, Tree::cache_get, Tree::cache_store, compute_uncached)
+}
+
+/// Run the layout cache protocol with the entry points appropriate to the caller.
+#[inline(always)]
+pub(crate) fn compute_cached_layout_with<Tree: ?Sized>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: LayoutInput,
+    get: impl FnOnce(&Tree, NodeId, &LayoutInput) -> Option<LayoutOutput>,
+    store: impl FnOnce(&mut Tree, NodeId, &LayoutInput, LayoutOutput),
+    compute_uncached: impl FnOnce(&mut Tree, NodeId, LayoutInput) -> LayoutOutput,
+) -> LayoutOutput {
     debug_push_node!(node);
 
     // First we check if we have a cached result for the given input
-    let cache_entry = tree.cache_get(node, &inputs);
+    let cache_entry = get(tree, node, &inputs);
     if let Some(cached_size_and_baselines) = cache_entry {
         debug_log_node!(inputs);
         debug_log!("RESULT (CACHED)", dbg:cached_size_and_baselines.size);
@@ -358,12 +375,31 @@ where
     let computed_size_and_baselines = compute_uncached(tree, node, inputs);
 
     // Cache result
-    tree.cache_store(node, &inputs, computed_size_and_baselines.clone());
+    store(tree, node, &inputs, computed_size_and_baselines.clone());
 
     debug_log!("RESULT", dbg:computed_size_and_baselines.size);
     debug_pop_node!();
 
     computed_size_and_baselines
+}
+
+/// Reuse a node's intrinsic widths when they are independent of block-axis constraints.
+#[inline]
+pub fn compute_cached_intrinsic_widths<Tree: CacheTree + ?Sized>(
+    tree: &mut Tree,
+    node: NodeId,
+    inputs: IntrinsicWidthsInput,
+    compute_uncached: impl FnOnce(&mut Tree, NodeId, IntrinsicWidthsInput) -> IntrinsicWidthsOutput,
+) -> IntrinsicWidthsOutput {
+    if let Some(sizes) = tree.cache_get_intrinsic_widths(node) {
+        return IntrinsicWidthsOutput { sizes, depends_on_block_constraints: false };
+    }
+
+    let output = compute_uncached(tree, node, inputs);
+    if !output.depends_on_block_constraints {
+        tree.cache_store_intrinsic_widths(node, output.sizes);
+    }
+    output
 }
 
 /// Rounds the calculated layout to exact pixel values

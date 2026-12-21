@@ -3,7 +3,7 @@
 use crate::RequestedAxis;
 use crate::geometry::Size;
 use crate::style::AvailableSpace;
-use crate::tree::{CollapsibleMarginSet, LayoutInput, LayoutOutput, RunMode, SizingMode};
+use crate::tree::{CollapsibleMarginSet, IntrinsicSizes, IntrinsicWidthsInput, LayoutInput, LayoutOutput, RunMode};
 use core::sync::atomic::{AtomicU16, Ordering};
 
 /// The number of cache entries for each node in the tree
@@ -87,6 +87,8 @@ struct CacheKey {
     /// Whether each known dimension is definite. Normalized such that an axis
     /// without a known dimension is always `true`.
     known_dimensions_are_definite: Size<bool>,
+    /// Whether the item's preferred dimensions are resolved by its flex parent.
+    flex_item: bool,
 }
 
 impl CacheKey {
@@ -132,12 +134,13 @@ impl From<&LayoutInput> for CacheKey {
             known_dimensions_are_definite: input
                 .known_dimensions_are_definite
                 .zip_map(input.known_dimensions, |is_definite, kd| is_definite || kd.is_none()),
+            flex_item: false,
         }
     }
 }
 
 /// The layout inputs that affect a node's layout but are not part of the [`CacheKey`]: the
-/// [`SizingMode`] and whether each of the node's vertical margins is collapsible, packed into a `u8`.
+/// whether each of the node's vertical margins is collapsible, packed into a `u8`.
 ///
 /// These are determined by the layout algorithm of the node's parent and by the node's own style,
 /// so they only change for a given node when one of those changes. Rather than keying every entry
@@ -146,12 +149,10 @@ impl From<&LayoutInput> for CacheKey {
 struct CacheMode(u8);
 
 impl CacheMode {
-    /// Set if the sizing mode is `SizingMode::InherentSize`
-    const INHERENT_SIZE_BIT: u8 = 0b001;
     /// Set if the node's top margin is collapsible
-    const COLLAPSIBLE_START_MARGIN_BIT: u8 = 0b010;
+    const COLLAPSIBLE_START_MARGIN_BIT: u8 = 0b01;
     /// Set if the node's bottom margin is collapsible
-    const COLLAPSIBLE_END_MARGIN_BIT: u8 = 0b100;
+    const COLLAPSIBLE_END_MARGIN_BIT: u8 = 0b10;
 
     /// The mode of a cache that has never been stored to. Which mode this is does not matter,
     /// as such a cache has no entries.
@@ -161,11 +162,9 @@ impl CacheMode {
 impl From<&LayoutInput> for CacheMode {
     #[inline(always)]
     fn from(input: &LayoutInput) -> Self {
-        let inherent_size = matches!(input.sizing_mode, SizingMode::InherentSize) as u8;
         let collapsible = input.vertical_margins_are_collapsible;
         Self(
-            (inherent_size * Self::INHERENT_SIZE_BIT)
-                | (collapsible.start as u8 * Self::COLLAPSIBLE_START_MARGIN_BIT)
+            (collapsible.start as u8 * Self::COLLAPSIBLE_START_MARGIN_BIT)
                 | (collapsible.end as u8 * Self::COLLAPSIBLE_END_MARGIN_BIT),
         )
     }
@@ -178,7 +177,7 @@ std::thread_local! {
 }
 
 /// The number of times that the current thread has stored a result into a non-empty [`Cache`]
-/// whose entries were computed with a different `sizing_mode` or `vertical_margins_are_collapsible`,
+/// whose layout entries were computed with different `vertical_margins_are_collapsible`,
 /// dropping those entries.
 ///
 /// This is expected when the layout algorithm of a node's parent has changed since the node was
@@ -204,6 +203,12 @@ pub(crate) struct CacheEntry<T> {
 /// A cache for caching the results of a sizing a Grid Item or Flexbox Item
 #[derive(Debug)]
 pub struct Cache {
+    /// Intrinsic widths that are independent of block-axis constraints.
+    intrinsic_widths: Option<IntrinsicSizes>,
+    /// Recent intrinsic widths that may depend on their exact block constraints.
+    constrained_intrinsic_widths: [Option<(IntrinsicWidthsInput, IntrinsicSizes)>; 4],
+    /// The next constrained entry to replace.
+    next_constrained_intrinsic_entry: usize,
     /// The cache entry for the node's final layout
     final_layout_entry: Option<CacheEntry<LayoutOutput>>,
     /// The cache entries for the node's preliminary size measurements
@@ -216,8 +221,8 @@ pub struct Cache {
     next_measure_entry: u8,
     /// Tracks if all cache entries are empty
     is_empty: bool,
-    /// The `sizing_mode` and `vertical_margins_are_collapsible` inputs that all of the cache's
-    /// entries were computed with. Results are only retrieved for inputs that have the same mode,
+    /// The `vertical_margins_are_collapsible` input that the layout entries were computed with.
+    /// Layout results are only retrieved for inputs that have the same mode,
     /// and storing a result that was computed with a different mode drops the existing entries.
     mode: CacheMode,
 }
@@ -225,6 +230,9 @@ pub struct Cache {
 impl Clone for Cache {
     fn clone(&self) -> Self {
         Self {
+            intrinsic_widths: self.intrinsic_widths,
+            constrained_intrinsic_widths: self.constrained_intrinsic_widths,
+            next_constrained_intrinsic_entry: self.next_constrained_intrinsic_entry,
             final_layout_entry: self.final_layout_entry.clone(),
             measure_entries: self.measure_entries.clone(),
             recently_used_entries: AtomicU16::new(self.recently_used_entries.load(Ordering::Relaxed)),
@@ -237,7 +245,10 @@ impl Clone for Cache {
 
 impl PartialEq for Cache {
     fn eq(&self, other: &Self) -> bool {
-        self.final_layout_entry == other.final_layout_entry
+        self.intrinsic_widths == other.intrinsic_widths
+            && self.constrained_intrinsic_widths == other.constrained_intrinsic_widths
+            && self.next_constrained_intrinsic_entry == other.next_constrained_intrinsic_entry
+            && self.final_layout_entry == other.final_layout_entry
             && self.measure_entries == other.measure_entries
             && self.recently_used_entries.load(Ordering::Relaxed) == other.recently_used_entries.load(Ordering::Relaxed)
             && self.next_measure_entry == other.next_measure_entry
@@ -258,6 +269,9 @@ impl Cache {
         /// Workaround for `Option<CacheEntry<_>>` not being `Copy` (required for array repeat expressions)
         const NONE_MEASURE_ENTRY: Option<CacheEntry<Size<f32>>> = None;
         Self {
+            intrinsic_widths: None,
+            constrained_intrinsic_widths: [None; 4],
+            next_constrained_intrinsic_entry: 0,
             final_layout_entry: None,
             measure_entries: [NONE_MEASURE_ENTRY; CACHE_SIZE],
             recently_used_entries: AtomicU16::new(0),
@@ -267,13 +281,40 @@ impl Cache {
         }
     }
 
+    /// Get content-box intrinsic widths that do not depend on block constraints.
+    pub fn get_intrinsic_widths(&self) -> Option<IntrinsicSizes> {
+        self.intrinsic_widths
+    }
+
+    /// Store content-box intrinsic widths that do not depend on block constraints.
+    pub fn store_intrinsic_widths(&mut self, sizes: IntrinsicSizes) {
+        self.intrinsic_widths = Some(sizes);
+    }
+
+    /// Retrieve a block-dependent entry for the exact constraints that produced it.
+    pub(crate) fn get_constrained_intrinsic_widths(&self, inputs: IntrinsicWidthsInput) -> Option<IntrinsicSizes> {
+        self.constrained_intrinsic_widths.iter().flatten().find_map(|&(key, widths)| (key == inputs).then_some(widths))
+    }
+
+    /// Remember the most recent block-dependent result.
+    pub(crate) fn store_constrained_intrinsic_widths(&mut self, inputs: IntrinsicWidthsInput, sizes: IntrinsicSizes) {
+        self.constrained_intrinsic_widths[self.next_constrained_intrinsic_entry] = Some((inputs, sizes));
+        self.next_constrained_intrinsic_entry =
+            (self.next_constrained_intrinsic_entry + 1) % self.constrained_intrinsic_widths.len();
+    }
+
     /// Try to retrieve a cached result from the cache
     #[inline]
     pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
+        self.get_layout(input, false)
+    }
+
+    /// Retrieve layout using the sizing contract of the caller.
+    pub(crate) fn get_layout(&self, input: &LayoutInput, flex_item: bool) -> Option<LayoutOutput> {
         if self.mode != CacheMode::from(input) {
             return None;
         }
-        let key = CacheKey::from(input);
+        let key = CacheKey { flex_item, ..CacheKey::from(input) };
         match input.run_mode {
             RunMode::PerformLayout => {
                 self.final_layout_entry.as_ref().filter(|entry| entry.key == key).map(|e| e.content.clone())
@@ -283,6 +324,7 @@ impl Cache {
                     let Some(entry) = entry else { continue };
                     if entry.key.kd_available_space == key.kd_available_space
                         && entry.key.known_dimensions_are_definite == key.known_dimensions_are_definite
+                        && entry.key.flex_item == key.flex_item
                         && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
                         && entry.key.size_is_valid_for(&key)
                     {
@@ -300,6 +342,11 @@ impl Cache {
 
     /// Store a computed size in the cache
     pub fn store(&mut self, input: &LayoutInput, layout_output: LayoutOutput) {
+        self.store_layout(input, layout_output, false);
+    }
+
+    /// Store layout using the sizing contract of the caller.
+    pub(crate) fn store_layout(&mut self, input: &LayoutInput, layout_output: LayoutOutput, flex_item: bool) {
         if input.run_mode == RunMode::PerformHiddenLayout {
             return;
         }
@@ -309,10 +356,10 @@ impl Cache {
             if !self.is_empty {
                 MODE_CHANGE_EVICTIONS.with(|count| count.set(count.get() + 1));
             }
-            self.clear();
+            self.clear_layout();
             self.mode = mode;
         }
-        let key = CacheKey::from(input);
+        let key = CacheKey { flex_item, ..CacheKey::from(input) };
         match input.run_mode {
             RunMode::PerformLayout => {
                 self.is_empty = false;
@@ -358,6 +405,16 @@ impl Cache {
 
     /// Clear all cache entries and reports clear operation outcome ([`ClearState`])
     pub fn clear(&mut self) -> ClearState {
+        let cleared_intrinsic =
+            self.intrinsic_widths.take().is_some() || self.constrained_intrinsic_widths[0].is_some();
+        self.constrained_intrinsic_widths = [None; 4];
+        self.next_constrained_intrinsic_entry = 0;
+        let layout = self.clear_layout();
+        if cleared_intrinsic { ClearState::Cleared } else { layout }
+    }
+
+    /// Clear the normal layout cache without evicting intrinsic widths.
+    fn clear_layout(&mut self) -> ClearState {
         if self.is_empty {
             return ClearState::AlreadyEmpty;
         }
@@ -373,7 +430,7 @@ impl Cache {
 
     /// Returns true if all cache entries are None, else false
     pub fn is_empty(&self) -> bool {
-        self.final_layout_entry.is_none() && !self.measure_entries.iter().any(|entry| entry.is_some())
+        self.intrinsic_widths.is_none() && self.constrained_intrinsic_widths[0].is_none() && self.is_empty
     }
 }
 
@@ -389,12 +446,10 @@ pub enum ClearState {
 mod tests {
     use super::*;
     use crate::geometry::Line;
-    use crate::tree::SizingMode;
 
     fn input(width: f32) -> LayoutInput {
         LayoutInput {
             run_mode: RunMode::ComputeSize,
-            sizing_mode: SizingMode::InherentSize,
             axis: RequestedAxis::Both,
             known_dimensions: Size { width: Some(width), height: None },
             known_dimensions_are_definite: Size { width: true, height: true },
@@ -406,6 +461,17 @@ mod tests {
 
     fn output(width: f32) -> LayoutOutput {
         LayoutOutput::from_outer_size(Size { width, height: width })
+    }
+
+    #[test]
+    fn flex_item_layout_does_not_reuse_standalone_sizing() {
+        let mut cache = Cache::new();
+        let input = input(10.0);
+        cache.store(&input, output(20.0));
+        assert_eq!(cache.get_layout(&input, true), None);
+        cache.store_layout(&input, output(30.0), true);
+        assert_eq!(cache.get(&input), Some(output(20.0)));
+        assert_eq!(cache.get_layout(&input, true), Some(output(30.0)));
     }
 
     #[test]
@@ -472,9 +538,8 @@ mod tests {
     }
 
     /// Inputs that differ from `input`/`perform_layout_input` only in their mode
-    fn other_modes(input: LayoutInput) -> [LayoutInput; 4] {
+    fn other_modes(input: LayoutInput) -> [LayoutInput; 3] {
         [
-            LayoutInput { sizing_mode: SizingMode::ContentSize, ..input },
             LayoutInput { vertical_margins_are_collapsible: Line::TRUE, ..input },
             LayoutInput { vertical_margins_are_collapsible: Line { start: true, end: false }, ..input },
             LayoutInput { vertical_margins_are_collapsible: Line { start: false, end: true }, ..input },
@@ -483,11 +548,10 @@ mod tests {
 
     #[test]
     fn cache_mode_distinguishes_every_combination_of_inputs() {
-        let mut modes = [CacheMode::INITIAL; 8];
+        let mut modes = [CacheMode::INITIAL; 4];
         for (index, mode) in modes.iter_mut().enumerate() {
             *mode = CacheMode::from(&LayoutInput {
-                sizing_mode: if index & 1 == 0 { SizingMode::ContentSize } else { SizingMode::InherentSize },
-                vertical_margins_are_collapsible: Line { start: index & 2 != 0, end: index & 4 != 0 },
+                vertical_margins_are_collapsible: Line { start: index & 1 != 0, end: index & 2 != 0 },
                 ..input(1.0)
             });
         }
@@ -556,19 +620,33 @@ mod tests {
     #[test]
     #[cfg(all(debug_assertions, feature = "std"))]
     fn mode_change_evictions_are_counted_for_non_empty_caches_only() {
-        let content_size = LayoutInput { sizing_mode: SizingMode::ContentSize, ..input(1.0) };
+        let collapsible = LayoutInput { vertical_margins_are_collapsible: Line::TRUE, ..input(1.0) };
         let evictions = cache_mode_change_evictions();
 
         let mut cache = Cache::new();
-        cache.store(&content_size, output(1.0));
-        cache.store(&LayoutInput { sizing_mode: SizingMode::ContentSize, ..input(2.0) }, output(2.0));
+        cache.store(&collapsible, output(1.0));
+        cache.store(&LayoutInput { vertical_margins_are_collapsible: Line::TRUE, ..input(2.0) }, output(2.0));
         assert_eq!(cache_mode_change_evictions(), evictions);
 
         cache.store(&input(1.0), output(1.0));
         assert_eq!(cache_mode_change_evictions(), evictions + 1);
 
         cache.clear();
-        cache.store(&content_size, output(1.0));
+        cache.store(&collapsible, output(1.0));
         assert_eq!(cache_mode_change_evictions(), evictions + 1);
+    }
+
+    #[test]
+    fn intrinsic_widths_survive_layout_mode_changes_and_clear_with_the_node() {
+        let mut cache = Cache::new();
+        let sizes = IntrinsicSizes { min_content: 10.0, max_content: 25.0 };
+        cache.store_intrinsic_widths(sizes);
+        assert!(!cache.is_empty());
+        cache.store(&input(1.0), output(1.0));
+        cache.store(&LayoutInput { vertical_margins_are_collapsible: Line::TRUE, ..input(2.0) }, output(2.0));
+        assert_eq!(cache.get_intrinsic_widths(), Some(sizes));
+        assert!(matches!(cache.clear(), ClearState::Cleared));
+        assert!(cache.is_empty());
+        assert_eq!(cache.get_intrinsic_widths(), None);
     }
 }

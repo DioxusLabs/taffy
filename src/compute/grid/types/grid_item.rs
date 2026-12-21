@@ -6,7 +6,7 @@ use crate::geometry::AbstractAxis;
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::CalcHandle;
 use crate::style::{AlignItems, AlignSelf, AvailableSpace, Dimension, LengthPercentageAuto, Overflow};
-use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidates, SizingMode};
+use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidates};
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{AlignItemsKeyword, BoxSizing, GridItemStyle, LengthPercentage};
@@ -563,7 +563,6 @@ impl GridItem {
                 }),
                 tree,
             ),
-            SizingMode::InherentSize,
             axis.as_abs_naive(),
             Line::FALSE,
         )
@@ -614,7 +613,6 @@ impl GridItem {
                 }),
                 tree,
             ),
-            SizingMode::InherentSize,
             axis.as_abs_naive(),
             Line::FALSE,
         )
