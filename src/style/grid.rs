@@ -944,9 +944,9 @@ impl FromCss for MaxTrackSizingFunction {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let token = parser.next()?.clone();
         match token {
-            Token::Percentage { unit_value, .. } => Ok(Self::percent(unit_value)),
-            Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::length(value)),
-            Token::Dimension { unit, value, .. } if unit == "fr" && value.is_sign_positive() => Ok(Self::fr(value)),
+            Token::Percentage { unit_value, .. } if unit_value >= 0.0 => Ok(Self::percent(unit_value)),
+            Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => Ok(Self::length(value)),
+            Token::Dimension { unit, value, .. } if unit == "fr" && value >= 0.0 => Ok(Self::fr(value)),
             Token::Ident(ref ident) => match ident.as_ref() {
                 "auto" => Ok(Self::auto()),
                 "min-content" => Ok(Self::min_content()),
@@ -956,8 +956,12 @@ impl FromCss for MaxTrackSizingFunction {
             Token::Function(ref name) if name.as_ref() == "fit-content" => parser.parse_nested_block(|parser| {
                 let token = parser.next()?.clone();
                 match token {
-                    Token::Percentage { unit_value, .. } => Ok(Self::fit_content_percent(unit_value)),
-                    Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::fit_content_px(value)),
+                    Token::Percentage { unit_value, .. } if unit_value >= 0.0 => {
+                        Ok(Self::fit_content_percent(unit_value))
+                    }
+                    Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => {
+                        Ok(Self::fit_content_px(value))
+                    }
                     _ => Err(CssParseError::unexpected_token())?,
                 }
             }),
@@ -1390,8 +1394,8 @@ impl FromCss for MinTrackSizingFunction {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let token = parser.next()?.clone();
         match token {
-            Token::Percentage { unit_value, .. } => Ok(Self::percent(unit_value)),
-            Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::length(value)),
+            Token::Percentage { unit_value, .. } if unit_value >= 0.0 => Ok(Self::percent(unit_value)),
+            Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => Ok(Self::length(value)),
             Token::Ident(ref ident) => match ident.as_ref() {
                 "auto" => Ok(Self::auto()),
                 "min-content" => Ok(Self::min_content()),
@@ -2049,6 +2053,26 @@ mod tests {
             line_names: Vec::new(),
         };
         assert_eq!((&repetition).track_count(), u16::MAX);
+    }
+
+    #[test]
+    fn track_sizes_must_be_non_negative() {
+        for value in [
+            "-10px",
+            "-1%",
+            "-1fr",
+            "minmax(-10px, auto)",
+            "minmax(-1%, auto)",
+            "minmax(auto, -5%)",
+            "fit-content(-10px)",
+            "fit-content(-5%)",
+        ] {
+            assert!(value.parse::<TrackSizingFunction>().is_err(), "{value}");
+        }
+
+        for value in ["0px", "0%", "-0fr", "minmax(0px, 1fr)", "fit-content(0%)"] {
+            assert!(value.parse::<TrackSizingFunction>().is_ok(), "{value}");
+        }
     }
 
     #[cfg(feature = "grid_lanes")]
