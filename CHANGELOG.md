@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
+- Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 
 ## 0.17.0
 
