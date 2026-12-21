@@ -2,7 +2,7 @@
 //! <https://www.w3.org/TR/css-grid-1/#layout-algorithm>
 use super::types::{GridItem, GridTrack, TrackCounts};
 use crate::CompactLength;
-use crate::compute::common::alignment::child_first_baseline;
+use crate::compute::common::alignment::child_baseline;
 use crate::geometry::{AbstractAxis, Line, Size};
 use crate::style::CalcHandle;
 use crate::style::{AlignContent, AlignContentKeyword, AvailableSpace};
@@ -511,8 +511,8 @@ fn resolve_item_baselines(
             );
 
             let height = measured_size_and_baselines.size.height;
-            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, item.overflow.y)
-                .unwrap_or(height);
+            let baseline =
+                child_baseline(measured_size_and_baselines.baselines.first, height, item.overflow.y).unwrap_or(height);
 
             item.baseline = Some(baseline);
         }
