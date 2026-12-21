@@ -626,25 +626,26 @@ impl<S: CheapCloneStr> FromCss for GridPlacement<S> {
         while !parser.is_exhausted() {
             let token = parser.next()?.clone();
             match &token {
-                Token::Ident(s) => match s.as_ref() {
+                Token::Ident(s) => cssparser::match_ignore_ascii_case! { s.as_ref(),
                     "auto" => {
                         if span || number.is_some() || ident.is_some() {
                             return Err(CssParseError::unexpected_token());
                         }
                         parser.expect_exhausted()?;
                         return Ok(Self::Auto);
-                    }
+                    },
                     "span" => {
-                        if span {
+                        // The number and name form one group. `span` may precede or follow it.
+                        if span || ((number.is_some() || ident.is_some()) && !parser.is_exhausted()) {
                             return Err(CssParseError::unexpected_token());
                         }
                         span = true;
-                    }
-                    other => {
+                    },
+                    _ => {
                         if ident.is_some() {
                             return Err(CssParseError::unexpected_token());
                         }
-                        ident = Some(S::from(other));
+                        ident = Some(S::from(s.as_ref()));
                     }
                 },
                 Token::Number { int_value: Some(value), .. } if *value != 0 => {
@@ -658,7 +659,7 @@ impl<S: CheapCloneStr> FromCss for GridPlacement<S> {
         }
 
         match (span, number, ident) {
-            (true, None, None) => Ok(Self::Span(0)),
+            (true, None, None) | (true, Some(..=-1), _) => Err(CssParseError::unexpected_token()),
             (true, Some(number), None) => Ok(Self::Span(saturating_u16(number))),
             (true, None, Some(ident)) => Ok(Self::NamedSpan(ident, 0)),
             (true, Some(number), Some(ident)) => Ok(Self::NamedSpan(ident, saturating_u16(number))),
@@ -2042,6 +2043,23 @@ mod tests {
 
         let named_span = "span 65536 line".parse::<GridPlacement<DefaultCheapStr>>().unwrap();
         assert!(matches!(named_span, GridPlacement::NamedSpan(_, u16::MAX)));
+    }
+
+    #[test]
+    fn grid_placement_span_grammar() {
+        type Placement = GridPlacement<DefaultCheapStr>;
+
+        for value in ["span", "span -1", "-2 span", "span 0", "span -1 Label", "Label span 2", "2 span Label"] {
+            assert!(value.parse::<Placement>().is_err(), "{value}");
+        }
+
+        assert_eq!("AUTO".parse::<Placement>().unwrap(), Placement::Auto);
+        assert_eq!("-2".parse::<Placement>().unwrap(), Placement::Line(GridLine::from(-2)));
+        assert_eq!("2 SpAn".parse::<Placement>().unwrap(), Placement::Span(2));
+        assert_eq!("span Label".parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 0));
+        for value in ["SPAN Label 2", "2 Label span"] {
+            assert_eq!(value.parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 2));
+        }
     }
 
     #[test]
