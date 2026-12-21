@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
 
 ## 0.17.0
