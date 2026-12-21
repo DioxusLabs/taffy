@@ -349,35 +349,27 @@ pub enum GridAutoFlow {
 #[cfg(feature = "parse")]
 impl FromCss for GridAutoFlow {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
-        let mut axis: Option<&'static str> = None;
+        let mut axis = None;
         let mut dense = false;
 
         for _ in 0..2 {
-            if let Ok(ident) = parser.try_parse(|parser| parser.expect_ident_cloned()) {
-                match &*ident {
-                    "row" => {
-                        axis = Some("row");
-                    }
-                    "column" => {
-                        axis = Some("column");
-                    }
-                    "dense" => dense = true,
-                    _ => {
-                        return Err(CssParseError::unexpected_token());
-                    }
-                }
-            } else {
+            let Ok(ident) = parser.try_parse(|parser| parser.expect_ident_cloned()) else {
                 break;
+            };
+            cssparser::match_ignore_ascii_case! { &*ident,
+                "row" if axis.is_none() => axis = Some(AbsoluteAxis::Horizontal),
+                "column" if axis.is_none() => axis = Some(AbsoluteAxis::Vertical),
+                "dense" if !dense => dense = true,
+                _ => return Err(CssParseError::unexpected_token()),
             }
         }
 
         match (axis, dense) {
-            (Some("row"), false) => Ok(Self::Row),
-            (Some("row") | None, true) => Ok(Self::RowDense),
-            (Some("column"), false) => Ok(Self::Column),
-            (Some("column"), true) => Ok(Self::ColumnDense),
+            (Some(AbsoluteAxis::Horizontal), false) => Ok(Self::Row),
+            (Some(AbsoluteAxis::Horizontal) | None, true) => Ok(Self::RowDense),
+            (Some(AbsoluteAxis::Vertical), false) => Ok(Self::Column),
+            (Some(AbsoluteAxis::Vertical), true) => Ok(Self::ColumnDense),
             (None, false) => Err(parser.new_error_for_next_token()),
-            _ => unreachable!(),
         }
     }
 }
@@ -2010,6 +2002,24 @@ from_str_from_css!(GridAutoTracks);
 mod tests {
     use super::*;
     use crate::sys::DefaultCheapStr;
+
+    #[test]
+    fn grid_auto_flow_parser() {
+        for (value, expected) in [
+            ("row", GridAutoFlow::Row),
+            ("column", GridAutoFlow::Column),
+            ("dense", GridAutoFlow::RowDense),
+            ("row DENSE", GridAutoFlow::RowDense),
+            ("DeNsE COLUMN", GridAutoFlow::ColumnDense),
+            ("column dense", GridAutoFlow::ColumnDense),
+        ] {
+            assert_eq!(value.parse::<GridAutoFlow>().unwrap(), expected);
+        }
+
+        for value in ["row column", "column row", "row row", "column column", "dense dense", "row dense dense"] {
+            assert!(value.parse::<GridAutoFlow>().is_err(), "{value}");
+        }
+    }
 
     #[test]
     fn grid_placement_parser_saturates_numeric_values() {
