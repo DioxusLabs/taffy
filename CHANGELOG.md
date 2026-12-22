@@ -5,6 +5,8 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- Floats inside of a block that is moved by auto margins, `justify-self`, legacy `text-align` or RTL are now avoided where they are laid out. Content after the block was placed as if the block was at the left edge of its container.
+- Legacy `text-align` values align a box that is placed beside a float within the space next to the float, instead of pushing it past the edge of the container.
 
 ## 0.17.0
 
