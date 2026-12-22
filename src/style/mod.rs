@@ -33,10 +33,11 @@ pub use self::flex::{FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItem
 pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
 pub use self::grid::{
-    ExpandedMaxTrackSizingFunction, ExpandedMinTrackSizingFunction, GenericGridPlacement, GenericGridTemplateComponent,
-    GenericRepetition, GridAutoFlow, GridAutoTracks, GridContainerStyle, GridItemStyle, GridPlacement,
+    ExpandedMaxTrackSizingFunction, ExpandedMinTrackSizingFunction, GenericGridLineNameComponent, GenericGridPlacement,
+    GenericGridTemplate, GenericGridTemplateComponent, GenericRepetition, GridAutoFlow, GridAutoTracks,
+    GridContainerStyle, GridItemStyle, GridLineNameComponent, GridLineNameRepetition, GridPlacement, GridTemplate,
     GridTemplateComponent, GridTemplateRepetition, GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction,
-    RepetitionCount, TrackSizingFunction,
+    ParsedGridTemplate, RepetitionCount, TrackSizingFunction,
 };
 #[cfg(feature = "grid_lanes")]
 pub use self::grid::{FitTolerance, GridLanesDirection};
@@ -846,10 +847,10 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     // Grid container properies
     /// Defines the track sizing functions (heights) of the grid rows
     #[cfg(feature = "grid")]
-    pub grid_template_rows: GridTrackVec<GridTemplateComponent<S>>,
+    pub grid_template_rows: GridTemplate<S>,
     /// Defines the track sizing functions (widths) of the grid columns
     #[cfg(feature = "grid")]
-    pub grid_template_columns: GridTrackVec<GridTemplateComponent<S>>,
+    pub grid_template_columns: GridTemplate<S>,
     /// Defines the size of implicitly created rows
     #[cfg(feature = "grid")]
     pub grid_auto_rows: GridTrackVec<TrackSizingFunction>,
@@ -944,9 +945,9 @@ impl<S: CheapCloneStr> Style<S> {
         flex_basis: Dimension::AUTO,
         // Grid
         #[cfg(feature = "grid")]
-        grid_template_rows: GridTrackVec::new(),
+        grid_template_rows: GridTemplate::NONE,
         #[cfg(feature = "grid")]
-        grid_template_columns: GridTrackVec::new(),
+        grid_template_columns: GridTemplate::NONE,
         #[cfg(feature = "grid")]
         grid_template_areas: None,
         #[cfg(feature = "grid")]
@@ -1428,18 +1429,34 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     where
         Self: 'a;
     #[cfg(feature = "grid")]
+    type SubgridLineNames<'a>
+        = core::iter::Map<
+        core::slice::Iter<'a, GridLineNameComponent<S>>,
+        fn(
+            &'a GridLineNameComponent<S>,
+        ) -> GenericGridLineNameComponent<core::slice::Iter<'a, S>, Self::TemplateLineNames<'a>>,
+    >
+    where
+        Self: 'a;
+    #[cfg(feature = "grid")]
     type GridTemplateAreas<'a>
         = core::iter::Cloned<core::slice::Iter<'a, GridTemplateArea<S>>>
     where
         Self: 'a;
 
     #[inline(always)]
-    fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> {
-        Some(self.grid_template_rows.iter().map(|c| c.as_component_ref()))
+    fn grid_template_rows(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>> {
+        match &self.grid_template_rows {
+            GridTemplate::Tracks(tracks) => GenericGridTemplate::Tracks(tracks.iter().map(|c| c.as_component_ref())),
+            GridTemplate::Subgrid(names) => GenericGridTemplate::Subgrid(names.iter().map(|c| c.as_component_ref())),
+        }
     }
     #[inline(always)]
-    fn grid_template_columns(&self) -> Option<Self::TemplateTrackList<'_>> {
-        Some(self.grid_template_columns.iter().map(|c| c.as_component_ref()))
+    fn grid_template_columns(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>> {
+        match &self.grid_template_columns {
+            GridTemplate::Tracks(tracks) => GenericGridTemplate::Tracks(tracks.iter().map(|c| c.as_component_ref())),
+            GridTemplate::Subgrid(names) => GenericGridTemplate::Subgrid(names.iter().map(|c| c.as_component_ref())),
+        }
     }
     #[inline(always)]
     fn grid_auto_rows(&self) -> Self::AutoTrackList<'_> {
@@ -1537,17 +1554,22 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     where
         Self: 'a;
     #[cfg(feature = "grid")]
+    type SubgridLineNames<'a>
+        = T::SubgridLineNames<'a>
+    where
+        Self: 'a;
+    #[cfg(feature = "grid")]
     type GridTemplateAreas<'a>
         = T::GridTemplateAreas<'a>
     where
         Self: 'a;
 
     #[inline(always)]
-    fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> {
+    fn grid_template_rows(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>> {
         (*self).grid_template_rows()
     }
     #[inline(always)]
-    fn grid_template_columns(&self) -> Option<Self::TemplateTrackList<'_>> {
+    fn grid_template_columns(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>> {
         (*self).grid_template_columns()
     }
     #[inline(always)]
@@ -1851,6 +1873,7 @@ mod tests {
 
         // String-type dependent (String)
         assert_type_size::<GridTemplateComponent<String>>(56);
+        assert_type_size::<GridTemplate<String>>(24);
         assert_type_size::<GridPlacement<String>>(32);
         assert_type_size::<Line<GridPlacement<String>>>(64);
         #[cfg(feature = "grid_lanes")]
@@ -1860,6 +1883,7 @@ mod tests {
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
+        assert_type_size::<GridTemplate<Arc<str>>>(24);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
         #[cfg(feature = "grid_lanes")]

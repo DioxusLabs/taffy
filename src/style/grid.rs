@@ -7,7 +7,7 @@ use crate::compute::grid::{GridCoordinate, GridLine, MAX_GRID_TRACKS, OriginZero
 use crate::geometry::{AbsoluteAxis, AbstractAxis, Line, MinMax, Size};
 use crate::style::CalcHandle;
 use crate::style_helpers::*;
-use crate::sys::{DefaultCheapStr, Vec};
+use crate::sys::{Box, DefaultCheapStr, Vec};
 use core::cmp::{max, min};
 use core::fmt::Debug;
 
@@ -139,6 +139,126 @@ where
     Repeat(Repetition),
 }
 
+/// A generic representation of a `grid-template-rows` or `grid-template-columns` value.
+///
+/// This is the type returned by [`GridContainerStyle::grid_template_rows`] and
+/// [`GridContainerStyle::grid_template_columns`]. [`GridTemplate`] is the equivalent owned type.
+#[derive(Clone)]
+pub enum GenericGridTemplate<TrackList, SubgridLineNames> {
+    /// `none`: the axis has no explicit tracks
+    None,
+    /// `<track-list>`
+    Tracks(TrackList),
+    /// `subgrid <line-name-list>?`
+    Subgrid(SubgridLineNames),
+}
+
+impl<TrackList, SubgridLineNames> GenericGridTemplate<TrackList, SubgridLineNames> {
+    /// Returns the track list, or `None` if the template is `none` or `subgrid`
+    #[inline(always)]
+    pub fn into_track_list(self) -> Option<TrackList> {
+        match self {
+            Self::Tracks(tracks) => Some(tracks),
+            Self::None | Self::Subgrid(_) => None,
+        }
+    }
+}
+
+/// A generic representation of a component of the `<line-name-list>` of a `subgrid`
+#[derive(Clone)]
+pub enum GenericGridLineNameComponent<LineNameSet, LineNameSets> {
+    /// The names of a single line
+    Names(LineNameSet),
+    /// A `repeat()`: the repetition count, and the names of each repeated line
+    Repeat(RepetitionCount, LineNameSets),
+}
+
+/// The value of [`Style::grid_template_rows`] or [`Style::grid_template_columns`]
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum GridTemplate<S: CheapCloneStr = DefaultCheapStr> {
+    /// A list of tracks. An empty list represents `none`.
+    ///
+    /// The names of the lines between the tracks are stored separately, in
+    /// [`Style::grid_template_row_names`] and [`Style::grid_template_column_names`].
+    Tracks(Vec<GridTemplateComponent<S>>),
+    /// `subgrid`, followed by an optional list of line names
+    ///
+    /// Layout does not support subgrids yet, and treats this as `none`.
+    // Boxed slice rather than `Vec` so that `GridTemplate` is no larger than a `Vec`
+    Subgrid(Box<[GridLineNameComponent<S>]>),
+}
+
+impl<S: CheapCloneStr> GridTemplate<S> {
+    /// A template with no explicit tracks
+    pub const NONE: Self = Self::Tracks(Vec::new());
+
+    /// Returns the track list, or `None` if the template is `subgrid`
+    #[inline(always)]
+    pub fn as_track_list(&self) -> Option<&[GridTemplateComponent<S>]> {
+        match self {
+            Self::Tracks(tracks) => Some(tracks),
+            Self::Subgrid(_) => None,
+        }
+    }
+}
+
+impl<S: CheapCloneStr> Default for GridTemplate<S> {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+impl<S: CheapCloneStr> From<Vec<GridTemplateComponent<S>>> for GridTemplate<S> {
+    fn from(tracks: Vec<GridTemplateComponent<S>>) -> Self {
+        Self::Tracks(tracks)
+    }
+}
+
+impl<S: CheapCloneStr> FromIterator<GridTemplateComponent<S>> for GridTemplate<S> {
+    fn from_iter<T: IntoIterator<Item = GridTemplateComponent<S>>>(iter: T) -> Self {
+        Self::Tracks(iter.into_iter().collect())
+    }
+}
+
+/// A component of the `<line-name-list>` of a `subgrid`
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum GridLineNameComponent<S: CheapCloneStr> {
+    /// The names of a single line, which may be empty
+    Names(Vec<S>),
+    /// A `repeat()` of the names of one or more lines
+    Repeat(GridLineNameRepetition<S>),
+}
+
+/// A `repeat()` in the `<line-name-list>` of a `subgrid`
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct GridLineNameRepetition<S: CheapCloneStr> {
+    /// The number of times the names are repeated. CSS does not allow `auto-fit` here.
+    pub count: RepetitionCount,
+    /// The names of each repeated line
+    pub line_names: Vec<Vec<S>>,
+}
+
+impl<S: CheapCloneStr> GridLineNameComponent<S> {
+    /// Convert a `GridLineNameComponent` into a [`GenericGridLineNameComponent`]
+    #[allow(clippy::type_complexity)]
+    pub fn as_component_ref(
+        &self,
+    ) -> GenericGridLineNameComponent<
+        core::slice::Iter<'_, S>,
+        core::iter::Map<core::slice::Iter<'_, Vec<S>>, fn(&Vec<S>) -> core::slice::Iter<'_, S>>,
+    > {
+        match self {
+            Self::Names(names) => GenericGridLineNameComponent::Names(names.iter()),
+            Self::Repeat(repeat) => {
+                GenericGridLineNameComponent::Repeat(repeat.count, repeat.line_names.iter().map(|names| names.iter()))
+            }
+        }
+    }
+}
+
 impl<S, Repetition> GenericGridTemplateComponent<S, Repetition>
 where
     S: CheapCloneStr,
@@ -178,6 +298,16 @@ pub trait GridContainerStyle: CoreStyle {
     where
         Self: 'a;
 
+    /// The `<line-name-list>` of a `subgrid`, returned by grid_template_rows and grid_template_columns
+    type SubgridLineNames<'a>: Iterator<
+            Item = GenericGridLineNameComponent<
+                <Self::TemplateLineNames<'a> as TemplateLineNames<'a, Self::CustomIdent>>::LineNameSet<'a>,
+                Self::TemplateLineNames<'a>,
+            >,
+        > + Clone
+    where
+        Self: 'a;
+
     /// The type of custom identifiers used to identify named grid lines and areas
     type GridTemplateAreas<'a>: IntoIterator<Item = GridTemplateArea<Self::CustomIdent>>
     where
@@ -187,9 +317,9 @@ pub trait GridContainerStyle: CoreStyle {
     // associated_type_defaults feature (https://github.com/rust-lang/rust/issues/29661) is stabilised.
 
     /// Defines the track sizing functions (heights) of the grid rows
-    fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>>;
+    fn grid_template_rows(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>>;
     /// Defines the track sizing functions (widths) of the grid columns
-    fn grid_template_columns(&self) -> Option<Self::TemplateTrackList<'_>>;
+    fn grid_template_columns(&self) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>>;
     /// Defines the size of implicitly created rows
     fn grid_auto_rows(&self) -> Self::AutoTrackList<'_>;
     /// Defined the size of implicitly created columns
@@ -265,9 +395,12 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.justify_items
     }
 
-    /// Get a grid item's row or column placement depending on the axis passed
+    /// Get a grid container's row or column template depending on the axis passed
     #[inline(always)]
-    fn grid_template_tracks(&self, axis: AbsoluteAxis) -> Option<Self::TemplateTrackList<'_>> {
+    fn grid_template_tracks(
+        &self,
+        axis: AbsoluteAxis,
+    ) -> GenericGridTemplate<Self::TemplateTrackList<'_>, Self::SubgridLineNames<'_>> {
         match axis {
             AbsoluteAxis::Horizontal => self.grid_template_columns(),
             AbsoluteAxis::Vertical => self.grid_template_rows(),
@@ -1942,22 +2075,24 @@ impl<S: CheapCloneStr, Track> Default for GridTemplateTracks<S, Track> {
     }
 }
 
+/// Parse the bracketed names of a single grid line
+#[cfg(feature = "parse")]
+fn try_parse_line_names<'i, S: CheapCloneStr>(parser: &mut Parser<'i>) -> CssParseResult<'i, Vec<S>> {
+    parser.try_parse(|parser| {
+        parser.expect_square_bracket_block()?;
+        parser.parse_nested_block(|parser| {
+            let mut line_names = Vec::new();
+            while !parser.is_exhausted() {
+                line_names.push(S::from(parser.expect_ident_cloned()?.as_ref()));
+            }
+            Ok(line_names)
+        })
+    })
+}
+
 #[cfg(feature = "parse")]
 impl<S: CheapCloneStr, Track: FromCss + Debug> FromCss for GridTemplateTracks<S, Track> {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
-        fn try_parse_line_names<'i, S: CheapCloneStr>(parser: &mut Parser<'i>) -> CssParseResult<'i, Vec<S>> {
-            parser.try_parse(|parser| {
-                parser.expect_square_bracket_block()?;
-                parser.parse_nested_block(|parser| {
-                    let mut line_names = Vec::new();
-                    while !parser.is_exhausted() {
-                        line_names.push(S::from(parser.expect_ident_cloned()?.as_ref()));
-                    }
-                    Ok(line_names)
-                })
-            })
-        }
-
         // Line name groups are positional (group `i` names line `i`), so a group is pushed for
         // every line, empty when the line has no `[...]` in the source
         let mut tracks = Self::default();
@@ -1980,6 +2115,78 @@ impl<S: CheapCloneStr, Track: FromCss + Debug> core::str::FromStr for GridTempla
     type Err = ParseError;
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         parse_css_str_entirely(input)
+    }
+}
+
+/// A parsed `grid-template-rows` or `grid-template-columns` value
+#[derive(Clone, PartialEq, Debug)]
+#[doc(hidden)]
+pub struct ParsedGridTemplate<S: CheapCloneStr> {
+    /// The tracks, or `subgrid`
+    pub template: GridTemplate<S>,
+    /// The line names of a track list. Empty for `subgrid`, whose names are stored in `template`.
+    pub line_names: Vec<Vec<S>>,
+}
+
+impl<S: CheapCloneStr> Default for ParsedGridTemplate<S> {
+    fn default() -> Self {
+        Self { template: GridTemplate::NONE, line_names: Vec::new() }
+    }
+}
+
+#[cfg(feature = "parse")]
+impl<S: CheapCloneStr> FromCss for ParsedGridTemplate<S> {
+    fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
+        if parser.try_parse(|parser| parser.expect_ident_matching("subgrid")).is_err() {
+            let GridTemplateTracks { tracks, line_names } = GridTemplateTracks::from_css(parser)?;
+            return Ok(Self { template: GridTemplate::Tracks(tracks), line_names });
+        }
+
+        let mut components = Vec::new();
+        let mut has_auto_fill = false;
+        while !parser.is_exhausted() {
+            let component = GridLineNameComponent::from_css(parser)?;
+            if matches!(&component, GridLineNameComponent::Repeat(repeat) if repeat.count == RepetitionCount::AutoFill)
+            {
+                // Only one `auto-fill` is allowed per list
+                if has_auto_fill {
+                    return Err(CssParseError::unexpected_token());
+                }
+                has_auto_fill = true;
+            }
+            components.push(component);
+        }
+        Ok(Self { template: GridTemplate::Subgrid(components.into_boxed_slice()), line_names: Vec::new() })
+    }
+}
+#[cfg(feature = "parse")]
+impl<S: CheapCloneStr> core::str::FromStr for ParsedGridTemplate<S> {
+    type Err = ParseError;
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        parse_css_str_entirely(input)
+    }
+}
+
+#[cfg(feature = "parse")]
+impl<S: CheapCloneStr> FromCss for GridLineNameComponent<S> {
+    fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
+        if let Ok(names) = try_parse_line_names(parser) {
+            return Ok(Self::Names(names));
+        }
+
+        parser.expect_function_matching("repeat")?;
+        parser.parse_nested_block(|parser| {
+            let count = RepetitionCount::from_css(parser)?;
+            if count == RepetitionCount::AutoFit {
+                return Err(CssParseError::unexpected_token());
+            }
+            parser.expect_comma()?;
+            let mut line_names = vec![try_parse_line_names(parser)?];
+            while !parser.is_exhausted() {
+                line_names.push(try_parse_line_names(parser)?);
+            }
+            Ok(Self::Repeat(GridLineNameRepetition { count, line_names }))
+        })
     }
 }
 
@@ -2059,6 +2266,55 @@ mod tests {
         assert_eq!("span Label".parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 0));
         for value in ["SPAN Label 2", "2 Label span"] {
             assert_eq!(value.parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 2));
+        }
+    }
+
+    #[test]
+    fn subgrid_parser() {
+        type Template = ParsedGridTemplate<DefaultCheapStr>;
+        fn names(names: &[&str]) -> Vec<DefaultCheapStr> {
+            names.iter().map(|&name| name.into()).collect()
+        }
+        fn repeat(
+            count: RepetitionCount,
+            line_names: Vec<Vec<DefaultCheapStr>>,
+        ) -> GridLineNameComponent<DefaultCheapStr> {
+            GridLineNameComponent::Repeat(GridLineNameRepetition { count, line_names })
+        }
+
+        for (value, expected) in [
+            ("subgrid", vec![]),
+            (
+                "SubGrid [a b] []",
+                vec![GridLineNameComponent::Names(names(&["a", "b"])), GridLineNameComponent::Names(names(&[]))],
+            ),
+            (
+                "subgrid [a] repeat(2, [b] [c d]) repeat(auto-fill, [e])",
+                vec![
+                    GridLineNameComponent::Names(names(&["a"])),
+                    repeat(RepetitionCount::Count(2), vec![names(&["b"]), names(&["c", "d"])]),
+                    repeat(RepetitionCount::AutoFill, vec![names(&["e"])]),
+                ],
+            ),
+        ] {
+            let parsed = value.parse::<Template>().unwrap();
+            assert_eq!(parsed.template, GridTemplate::Subgrid(expected.into()), "{value}");
+            assert!(parsed.line_names.is_empty(), "{value}");
+        }
+
+        for value in [
+            "subgrid 10px",
+            "10px subgrid",
+            "[a] subgrid",
+            "subgrid subgrid",
+            "repeat(2, subgrid)",
+            "subgrid repeat(2, 10px)",
+            "subgrid repeat(2, )",
+            "subgrid repeat(0, [a])",
+            "subgrid repeat(auto-fit, [a])",
+            "subgrid repeat(auto-fill, [a]) repeat(auto-fill, [b])",
+        ] {
+            assert!(value.parse::<Template>().is_err(), "{value}");
         }
     }
 

@@ -83,9 +83,9 @@ fn build_grid_alternating_spans(item_count: usize, flow: GridAutoFlow) -> (Taffy
         ..Default::default()
     };
     if is_row {
-        style.grid_template_columns = vec![length(1.0); item_count];
+        style.grid_template_columns = vec![length(1.0); item_count].into();
     } else {
-        style.grid_template_rows = vec![length(1.0); item_count];
+        style.grid_template_rows = vec![length(1.0); item_count].into();
     }
     let root = taffy.new_with_children(style, &children).unwrap();
     (taffy, root)
