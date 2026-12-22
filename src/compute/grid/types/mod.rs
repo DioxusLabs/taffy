@@ -9,10 +9,10 @@ mod named;
 // Publish only locally in the grid module
 pub(super) use cell_occupancy::{CellOccupancyMatrix, CellOccupancyState};
 pub(crate) use coordinates::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
-pub(super) use grid_item::GridItem;
+pub(super) use grid_item::{GridItem, LiftedItem};
 pub(super) use grid_track::GridTrack;
 pub(super) use grid_track_counts::TrackCounts;
-pub(super) use named::{GridAreasMap, NamedLineResolver};
+pub(super) use named::{GridAreasMap, NamedLineResolver, SubgridLines, fixed_subgrid_line_count};
 pub use named::{GridLineNames, GridLineNamesIter};
 
 #[allow(unused_imports)]

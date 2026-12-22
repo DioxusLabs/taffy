@@ -1,0 +1,23 @@
+<test name="grid_subgrid_single_axis_sizes_apply_in_own_axis__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-rows="30px 40px" grid-template-columns="50px 60px">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" align-self="end" width="20px" height="44px" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 2">
+        <div box-sizing="content-box" direction="ltr" position="relative"/>
+        <div box-sizing="content-box" direction="ltr" position="relative"/>
+        <div box-sizing="content-box" direction="ltr" position="relative"/>
+        <div box-sizing="content-box" direction="ltr" position="relative"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="110" height="70" resolved-rows="30px 40px" resolved-columns="50px 60px">
+      <node x="0" y="26" width="110" height="44" resolved-rows="22px 22px" resolved-columns="subgrid [] [] []">
+        <node x="0" y="0" width="50" height="22"/>
+        <node x="50" y="0" width="60" height="22"/>
+        <node x="0" y="22" width="50" height="22"/>
+        <node x="50" y="22" width="60" height="22"/>
+      </node>
+    </node>
+  </expectations>
+</test>

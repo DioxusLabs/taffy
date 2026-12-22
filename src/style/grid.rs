@@ -184,7 +184,7 @@ pub enum GridTemplate<S: CheapCloneStr = DefaultCheapStr> {
     Tracks(Vec<GridTemplateComponent<S>>),
     /// `subgrid`, followed by an optional list of line names
     ///
-    /// Layout does not support subgrids yet, and treats this as `none`.
+    /// Treated as `none` if the node's parent isn't a grid, or if the node has layout or paint containment.
     // Boxed slice rather than `Vec` so that `GridTemplate` is no larger than a `Vec`
     Subgrid(Box<[GridLineNameComponent<S>]>),
 }
@@ -370,6 +370,14 @@ pub trait GridContainerStyle: CoreStyle {
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         Style::<Self::CustomIdent>::DEFAULT.gap
+    }
+
+    /// How large should the gaps be in the subgridded axes of a subgrid? `None` means that the subgrid has the same
+    /// gaps as its parent, which is how CSS defines `gap: normal`.
+    ///
+    /// [`gap`](Self::gap) can't represent `normal`, so the default implementation treats a zero gap as `normal`.
+    fn subgrid_gap(&self) -> Size<Option<LengthPercentage>> {
+        self.gap().map(|gap| (gap != LengthPercentage::ZERO).then_some(gap))
     }
 
     // Alignment properties
@@ -921,6 +929,19 @@ impl Line<NonNamedGridPlacement> {
     }
 }
 
+impl Line<OriginZeroLine> {
+    /// Clamp the lines into a subgridded axis, preserving a span of at least 1 track.
+    /// Areas entirely outside of the subgrid are moved into its nearest track.
+    ///
+    /// See: <https://www.w3.org/TR/css-grid-2/#subgrid-implicit>
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        let last_line = track_count.clamp(1, MAX_GRID_TRACKS) as i16;
+        let start = self.start.0.clamp(0, last_line - 1);
+        let end = self.end.0.clamp(start + 1, last_line);
+        Line { start: OriginZeroLine(start), end: OriginZeroLine(end) }
+    }
+}
+
 impl Line<OriginZeroGridPlacement> {
     #[inline]
     /// Whether the track position is definite in this axis (or the item will need auto placement)
@@ -947,6 +968,16 @@ impl Line<OriginZeroGridPlacement> {
             (GP::Auto, GP::Line(line)) => Line { start: line - 1, end: line },
             _ => panic!("resolve_definite_grid_tracks should only be called on definite grid tracks"),
         }
+    }
+
+    /// Clamp the placement into a subgridded axis, which has exactly `track_count` tracks and never gains implicit ones
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        use OriginZeroGridPlacement as GP;
+        if self.is_definite() {
+            let lines = self.resolve_definite_grid_lines().clamp_to_adopted_tracks(track_count);
+            return Line { start: GP::Line(lines.start), end: GP::Line(lines.end) };
+        }
+        Line { start: GP::Span(self.indefinite_span().min(track_count)), end: GP::Auto }
     }
 
     /// For absolutely positioned items:

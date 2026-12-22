@@ -371,6 +371,17 @@ impl Cache {
         ClearState::Cleared
     }
 
+    /// Remove all cache entries, but leave the cache marked as in use so that the next [`clear`](Self::clear) returns
+    /// [`ClearState::Cleared`].
+    ///
+    /// Should be called after a subgrid is laid out by
+    /// [`compute_subgrid_layout`](crate::LayoutGridContainer::compute_subgrid_layout). Its layout depends on the grids
+    /// around it so it can't be cached, but dirtying it must still dirty its ancestors.
+    pub fn clear_entries(&mut self) {
+        self.clear();
+        self.is_empty = false;
+    }
+
     /// Returns true if all cache entries are None, else false
     pub fn is_empty(&self) -> bool {
         self.final_layout_entry.is_none() && !self.measure_entries.iter().any(|entry| entry.is_some())

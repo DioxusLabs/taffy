@@ -1,0 +1,21 @@
+<test name="grid_subgrid_line_names_auto_fill__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-columns="20px 30px 40px 50px">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" grid-template-columns="subgrid [x] repeat(auto-fill, [y] [z]) [w]" grid-column-start="1" grid-column-end="-1">
+        <div box-sizing="content-box" direction="ltr" position="relative" height="10px" grid-column-start="1 y"/>
+        <div box-sizing="content-box" direction="ltr" position="relative" height="10px" grid-column-start="1 z"/>
+        <div box-sizing="content-box" direction="ltr" position="relative" height="10px" grid-column-start="-1 w" grid-column-end="span 2"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="140" height="10" resolved-rows="10px" resolved-columns="20px 30px 40px 50px">
+      <node x="0" y="0" width="140" height="10" resolved-rows="10px" resolved-columns="subgrid [x] [y] [z] [w] []">
+        <node x="20" y="0" width="30" height="10"/>
+        <node x="50" y="0" width="40" height="10"/>
+        <node x="90" y="0" width="50" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

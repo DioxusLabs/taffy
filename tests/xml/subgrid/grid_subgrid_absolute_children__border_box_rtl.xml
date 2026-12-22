@@ -1,0 +1,21 @@
+<test name="grid_subgrid_absolute_children__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="rtl" position="absolute" row-gap="10px" column-gap="10px" grid-template-rows="30px 40px" grid-template-columns="50px 60px 70px">
+      <div display="grid" direction="rtl" position="relative" padding-top="5px" padding-left="5px" padding-bottom="5px" padding-right="5px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="2" grid-column-end="span 2">
+        <div direction="rtl" position="absolute" top="0px" left="0px" bottom="0px" right="0px" grid-row-start="2" grid-column-start="2"/>
+        <div direction="rtl" position="absolute" width="10px" height="10px" grid-row-start="2" grid-column-start="1"/>
+        <div direction="rtl" position="absolute" top="0px" left="0px" bottom="0px" right="0px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="80" resolved-rows="30px 40px" resolved-columns="50px 60px 70px">
+      <node x="0" y="0" width="140" height="80" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] []">
+        <node x="0" y="40" width="70" height="40"/>
+        <node x="125" y="40" width="10" height="10"/>
+        <node x="0" y="0" width="140" height="80"/>
+      </node>
+    </node>
+  </expectations>
+</test>

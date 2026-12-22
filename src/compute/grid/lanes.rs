@@ -706,6 +706,7 @@ impl ItemGroup {
             max_content_contribution_cache: Size::NONE.with(grid_axis, Some(self.max_content)),
             y_position: 0.0,
             height: 0.0,
+            lifted: None,
             oof_candidates: OofCandidates::NONE,
         };
 
@@ -1818,6 +1819,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             normal_as_start,
             item.baseline_shim,
             direction,
+            None,
             #[cfg(feature = "content_size")]
             padding_box_inset,
             #[cfg(feature = "content_size")]
@@ -1846,6 +1848,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                     grid_axis_counts,
                     grid_axis_tracks,
                     detailed_column_line_names,
+                    false,
                 ),
                 areas,
             )
@@ -1860,6 +1863,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                     grid_axis_counts,
                     grid_axis_tracks,
                     detailed_row_line_names,
+                    false,
                 ),
                 areas,
             )

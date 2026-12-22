@@ -1,0 +1,23 @@
+<test name="grid_subgrid_own_axis_justify_self__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" width="300px" grid-template-rows="auto auto">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" justify-self="end" column-gap="10px" grid-template-rows="subgrid" grid-row-start="span 2">
+        <text box-sizing="content-box" direction="rtl" position="relative">
+          HHHH
+        </text>
+        <text box-sizing="content-box" direction="rtl" position="relative" grid-column-start="2">
+          HHHHHH
+        </text>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="10" resolved-rows="10px 0px" resolved-columns="300px">
+      <node x="0" y="0" width="110" height="10" resolved-rows="subgrid [] [] []" resolved-columns="40px 60px">
+        <node x="70" y="0" width="40" height="10"/>
+        <node x="0" y="0" width="60" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

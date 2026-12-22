@@ -99,7 +99,7 @@ impl AbstractAxis {
 
 /// Container that holds an item in each absolute axis without specifying
 /// what kind of item it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InBothAbsAxis<T> {
     /// The item in the horizontal axis
     pub horizontal: T,

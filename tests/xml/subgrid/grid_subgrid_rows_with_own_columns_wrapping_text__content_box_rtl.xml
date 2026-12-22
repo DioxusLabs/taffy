@@ -1,0 +1,31 @@
+<test name="grid_subgrid_rows_with_own_columns_wrapping_text__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" width="200px" grid-template-rows="auto auto">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" grid-template-rows="subgrid" grid-template-columns="100px 1fr" grid-row-start="span 2">
+        <text box-sizing="content-box" direction="rtl" position="relative">
+          HH​HH
+        </text>
+        <text box-sizing="content-box" direction="rtl" position="relative">
+          HHHH​HHHH​HHHH​HHHH​HHHH
+        </text>
+        <text box-sizing="content-box" direction="rtl" position="relative">
+          HHHH​HHHH​HHHH​HHHH​HHHH
+        </text>
+        <text box-sizing="content-box" direction="rtl" position="relative">
+          HH​HH
+        </text>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="60" resolved-rows="30px 30px" resolved-columns="200px">
+      <node x="0" y="0" width="200" height="60" resolved-rows="subgrid [] [] []" resolved-columns="100px 100px">
+        <node x="100" y="0" width="100" height="30"/>
+        <node x="0" y="0" width="100" height="30"/>
+        <node x="100" y="30" width="100" height="30"/>
+        <node x="0" y="30" width="100" height="30"/>
+      </node>
+    </node>
+  </expectations>
+</test>
