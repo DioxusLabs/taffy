@@ -10,7 +10,7 @@ use slotmap::{DefaultKey, SlotMap};
 #[cfg(feature = "block_layout")]
 use crate::block::BlockContext;
 use crate::geometry::Size;
-use crate::style::{AvailableSpace, Display, Style};
+use crate::style::{AvailableSpace, CompactLength, Display, Style};
 use crate::sys::DefaultCheapStr;
 use crate::tree::{
     Cache, ClearState, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, PrintTree,
@@ -21,8 +21,8 @@ use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_wi
 
 use crate::CacheTree;
 use crate::compute::{
-    compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
-    round_layout,
+    compute_cached_layout_with_store, compute_hidden_layout, compute_leaf_layout, compute_oof_layout,
+    compute_root_layout, round_layout,
 };
 
 #[cfg(feature = "grid_lanes")]
@@ -272,23 +272,71 @@ impl<NodeContext> PrintTree for TaffyTree<NodeContext> {
     }
 }
 
+/// Select the leaf algorithm at compile time so that cache hits do not need to
+/// check for a callback on every node.
+pub(crate) trait LeafMeasure<Context> {
+    /// Whether a user callback can depend on arbitrary inputs.
+    const CUSTOM: bool;
+    /// Measure a leaf with the associated tree context.
+    fn measure(
+        &mut self,
+        inputs: LayoutInput,
+        id: NodeId,
+        context: Option<&mut Context>,
+        style: &Style,
+    ) -> LayoutOutput;
+}
+
+/// Default measurement for leaves without a custom callback.
+pub(crate) struct BuiltinMeasure;
+
+impl<Context> LeafMeasure<Context> for BuiltinMeasure {
+    const CUSTOM: bool = false;
+
+    fn measure(&mut self, inputs: LayoutInput, _: NodeId, _: Option<&mut Context>, style: &Style) -> LayoutOutput {
+        compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO)
+    }
+}
+
+impl<Context, F> LeafMeasure<Context> for F
+where
+    F: FnMut(LayoutInput, NodeId, Option<&mut Context>, &Style) -> LayoutOutput,
+{
+    const CUSTOM: bool = true;
+
+    fn measure(
+        &mut self,
+        inputs: LayoutInput,
+        id: NodeId,
+        context: Option<&mut Context>,
+        style: &Style,
+    ) -> LayoutOutput {
+        self(inputs, id, context, style)
+    }
+}
+
 /// View over the Taffy tree that holds the tree itself along with a reference to the context
 /// and implements LayoutTree. This allows the context to be stored outside of the TaffyTree struct
 /// which makes the lifetimes of the context much more flexible.
-pub(crate) struct TaffyView<'t, NodeContext, MeasureFunction>
-where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
-{
+pub(crate) struct TaffyView<'t, NodeContext, MeasureFunction> {
     /// A reference to the TaffyTree
     pub(crate) taffy: &'t mut TaffyTree<NodeContext>,
-    /// The context provided for passing to measure functions if layout is run over this struct
+    /// The selected leaf measurement algorithm.
     pub(crate) measure_function: MeasureFunction,
 }
 
 impl<NodeContext, MeasureFunction> TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
+    /// Compute the subtree with the selected leaf measurement and apply rounding if enabled.
+    fn compute_layout(&mut self, node_id: NodeId, available_space: Size<AvailableSpace>) {
+        compute_root_layout(self, node_id, available_space);
+        if self.taffy.config.use_rounding {
+            round_layout(self, node_id);
+        }
+    }
+
     #[inline(always)]
     /// Unified implementation that both `LayoutPartialTree::compute_child_layout`
     /// and `LayoutBlockContainer::compute_block_child_layout` delegate to.
@@ -309,12 +357,7 @@ where
             return compute_hidden_layout(self, node_id);
         }
 
-        // We run the following wrapped in "compute_cached_layout", which will check the cache for an entry matching the node and inputs and:
-        //   - Return that entry if exists
-        //   - Else call the passed closure (below) to compute the result
-        //
-        // If there was no cache match and a new result needs to be computed then that result will be added to the cache
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+        let compute_uncached = |tree: &mut Self, node_id: NodeId, inputs: LayoutInput| {
             let display_mode = tree.taffy.nodes[node_id.into()].style.display;
             let has_children = tree.child_count(node_id) > 0;
 
@@ -339,7 +382,7 @@ where
                     let style = &tree.taffy.nodes[node_key].style;
                     let has_context = tree.taffy.nodes[node_key].has_context;
                     let node_context = has_context.then(|| tree.taffy.node_context_data.get_mut(node_key)).flatten();
-                    (tree.measure_function)(inputs, node_id, node_context, style)
+                    tree.measure_function.measure(inputs, node_id, node_context, style)
                 }
             };
 
@@ -353,6 +396,11 @@ where
             }
 
             output
+        };
+        compute_cached_layout_with_store(self, node_id, inputs, compute_uncached, |tree, node_id, inputs, output| {
+            // Descendant layout cannot add measurements for this node, so the lookup
+            // already ruled out an existing entry for this key.
+            tree.taffy.nodes[node_id.into()].cache.store_after_miss(inputs, output, MeasureFunction::CUSTOM)
         })
     }
 }
@@ -360,7 +408,7 @@ where
 // TraversePartialTree impl for TaffyView
 impl<NodeContext, MeasureFunction> TraversePartialTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type ChildIter<'a>
         = TaffyTreeChildIter<'a>
@@ -385,14 +433,14 @@ where
 
 // TraverseTree impl for TaffyView
 impl<NodeContext, MeasureFunction> TraverseTree for TaffyView<'_, NodeContext, MeasureFunction> where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput
+    MeasureFunction: LeafMeasure<NodeContext>
 {
 }
 
 // LayoutPartialTree impl for TaffyView
 impl<NodeContext, MeasureFunction> LayoutPartialTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type CoreContainerStyle<'a>
         = &'a Style
@@ -429,7 +477,7 @@ where
 
 impl<NodeContext, MeasureFunction> LayoutContainingBlock for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type OofItemStyle<'a>
         = &'a Style
@@ -459,14 +507,23 @@ where
 
 impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.taffy.nodes[node_id.into()].cache.get(input)
+        let node = &self.taffy.nodes[node_id.into()];
+        node.cache.get_with_parent_height_check(input, MeasureFunction::CUSTOM, || {
+            // Custom callbacks can inspect the entire input. Built-in layout only resolves
+            // height, min-height and max-height against the parent's height.
+            let style = &node.style;
+            (!MeasureFunction::CUSTOM || self.child_count(node_id) > 0)
+                && [style.size.height, style.min_size.height.into(), style.max_size.height.into()]
+                    .iter()
+                    .all(|height| matches!(height.tag(), CompactLength::AUTO_TAG | CompactLength::LENGTH_TAG))
+        })
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
-        self.taffy.nodes[node_id.into()].cache.store(input, layout_output)
+        self.taffy.nodes[node_id.into()].cache.store_with_measure(input, layout_output, MeasureFunction::CUSTOM)
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -477,7 +534,7 @@ where
 #[cfg(feature = "block_layout")]
 impl<NodeContext, MeasureFunction> LayoutBlockContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type BlockContainerStyle<'a>
         = &'a Style
@@ -512,7 +569,7 @@ where
 #[cfg(feature = "flexbox")]
 impl<NodeContext, MeasureFunction> LayoutFlexboxContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type FlexboxContainerStyle<'a>
         = &'a Style
@@ -537,7 +594,7 @@ where
 #[cfg(feature = "grid")]
 impl<NodeContext, MeasureFunction> LayoutGridContainer for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     type GridContainerStyle<'a>
         = &'a Style
@@ -574,7 +631,7 @@ where
 // RoundTree impl for TaffyView
 impl<NodeContext, MeasureFunction> RoundTree for TaffyView<'_, NodeContext, MeasureFunction>
 where
-    MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
+    MeasureFunction: LeafMeasure<NodeContext>,
 {
     #[inline(always)]
     fn get_unrounded_layout(&self, node: NodeId) -> Layout {
@@ -997,20 +1054,14 @@ impl<NodeContext> TaffyTree<NodeContext> {
     where
         MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
     {
-        let use_rounding = self.config.use_rounding;
-        let mut taffy_view = TaffyView { taffy: self, measure_function };
-        compute_root_layout(&mut taffy_view, node_id, available_space);
-        if use_rounding {
-            round_layout(&mut taffy_view, node_id);
-        }
+        TaffyView { taffy: self, measure_function }.compute_layout(node_id, available_space);
         Ok(())
     }
 
     /// Updates the stored layout of the provided `node` and its children
     pub fn compute_layout(&mut self, node: NodeId, available_space: Size<AvailableSpace>) -> Result<(), TaffyError> {
-        self.compute_layout_with_measure(node, available_space, |inputs, _, _, style| {
-            compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO)
-        })
+        TaffyView { taffy: self, measure_function: BuiltinMeasure }.compute_layout(node, available_space);
+        Ok(())
     }
 
     /// Prints a debug representation of the tree's layout
@@ -1022,10 +1073,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Returns an instance of LayoutTree representing the TaffyTree
     #[cfg(test)]
     pub(crate) fn as_layout_tree(&mut self) -> impl LayoutPartialTree + CacheTree + '_ {
-        TaffyView {
-            taffy: self,
-            measure_function: |inputs, _, _, style| compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO),
-        }
+        TaffyView { taffy: self, measure_function: BuiltinMeasure }
     }
 }
 
@@ -1051,6 +1099,103 @@ mod tests {
                 known_dimensions.unwrap_or(node_context.cloned().unwrap_or(Size::ZERO))
             },
         )
+    }
+
+    fn measurement_input(parent_height: f32) -> LayoutInput {
+        LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            axis: crate::RequestedAxis::Horizontal,
+            parent_size: Size { width: Some(600.0), height: Some(parent_height) },
+            ..LayoutInput::HIDDEN
+        }
+    }
+
+    #[test]
+    fn container_measurement_resolves_percentage_height_before_applying_aspect_ratio() {
+        let mut tree = TaffyTree::<()>::new();
+        let child = tree.new_leaf(Style::default()).unwrap();
+        let style = Style {
+            display: Display::Flex,
+            size: Size { width: auto(), height: percent(0.5) },
+            aspect_ratio: Some(2.0),
+            ..Style::default()
+        };
+        let node = tree.new_with_children(style, &[child]).unwrap();
+        let mut view = tree.as_layout_tree();
+        assert_eq!(view.compute_child_layout(node, measurement_input(200.0)).size.width, 200.0);
+        assert_eq!(view.compute_child_layout(node, measurement_input(100.0)).size.width, 100.0);
+    }
+
+    #[test]
+    fn container_measurement_resolves_percentage_height_limits() {
+        for (height, min_height, max_height) in [(0.0, percent(0.5), auto()), (500.0, auto(), percent(0.5))] {
+            let mut tree = TaffyTree::<()>::new();
+            let child = tree.new_leaf(Style::default()).unwrap();
+            let style = Style {
+                size: Size { width: length(40.0), height: length(height) },
+                min_size: Size { width: auto(), height: min_height },
+                max_size: Size { width: auto(), height: max_height },
+                ..Style::default()
+            };
+            let node = tree.new_with_children(style, &[child]).unwrap();
+            let mut view = tree.as_layout_tree();
+            let measure = |height| LayoutInput { axis: crate::RequestedAxis::Both, ..measurement_input(height) };
+            assert_eq!(view.compute_child_layout(node, measure(200.0)).size.height, 100.0);
+            assert_eq!(view.compute_child_layout(node, measure(100.0)).size.height, 50.0);
+        }
+    }
+
+    #[test]
+    fn auto_height_container_reuses_measurement_across_parent_height_changes() {
+        let mut tree = TaffyTree::<()>::new();
+        let child = tree.new_leaf(Style::default()).unwrap();
+        let node = tree.new_with_children(Style::default(), &[child]).unwrap();
+        tree.as_layout_tree().compute_child_layout(node, measurement_input(200.0));
+        assert!(!tree.dirty(child).unwrap());
+        // Clear only the child cache so a second traversal would have to repopulate it.
+        tree.as_layout_tree().cache_clear(child);
+        tree.as_layout_tree().compute_child_layout(node, measurement_input(100.0));
+        assert!(tree.dirty(child).unwrap());
+    }
+
+    #[test]
+    fn built_in_leaf_reuses_only_height_independent_measurements() {
+        let mut tree = TaffyTree::<()>::new();
+        let style = Style { size: Size { width: auto(), height: length(20.0) }, ..Style::default() };
+        let node = tree.new_leaf(style).unwrap();
+        let initial = measurement_input(200.0);
+        let resized = measurement_input(100.0);
+        {
+            let mut view = tree.as_layout_tree();
+            let measured = view.compute_child_layout(node, initial);
+            assert_eq!(view.cache_get(node, &resized).unwrap().size, measured.size);
+        }
+
+        let style =
+            Style { size: Size { width: auto(), height: percent(0.5) }, aspect_ratio: Some(2.0), ..Style::default() };
+        tree.set_style(node, style).unwrap();
+        let mut view = tree.as_layout_tree();
+        assert_eq!(view.compute_child_layout(node, initial).size.width, 200.0);
+        assert!(view.cache_get(node, &resized).is_none());
+        assert_eq!(view.compute_child_layout(node, resized).size.width, 100.0);
+    }
+
+    #[test]
+    fn custom_leaf_measurement_can_read_parent_height_even_with_auto_size() {
+        let mut tree = TaffyTree::<()>::new();
+        let node = tree.new_leaf(Style::default()).unwrap();
+        let mut view = TaffyView {
+            taffy: &mut tree,
+            measure_function: |inputs: LayoutInput, _, _: Option<&mut ()>, _: &Style| {
+                LayoutOutput::from_outer_size(Size { width: inputs.parent_size.height.unwrap(), height: 0.0 })
+            },
+        };
+        let mut measure =
+            |height| LayoutPartialTree::compute_child_layout(&mut view, node, measurement_input(height)).size.width;
+        assert_eq!(measure(200.0), 200.0);
+        assert_eq!(measure(100.0), 100.0);
+        // Switching back to the built-in algorithm must not reuse a callback's cached width.
+        assert!(tree.as_layout_tree().cache_get(node, &measurement_input(300.0)).is_none());
     }
 
     #[test]
