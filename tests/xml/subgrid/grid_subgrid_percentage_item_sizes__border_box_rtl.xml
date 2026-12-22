@@ -1,0 +1,21 @@
+<test name="grid_subgrid_percentage_item_sizes__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="rtl" position="absolute" width="300px" grid-template-rows="50px auto" grid-template-columns="1fr 2fr">
+      <div display="grid" direction="rtl" position="relative" padding-top="10px" padding-left="10px" padding-bottom="10px" padding-right="10px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 2">
+        <div direction="rtl" position="relative" width="50%" height="50%"/>
+        <div direction="rtl" position="relative" width="50%" height="50%"/>
+        <div direction="rtl" position="relative" width="50%" height="20px" margin-top="10%" margin-left="10%" margin-bottom="10%" margin-right="10%"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="98" resolved-rows="50px 48px" resolved-columns="100px 200px">
+      <node x="0" y="0" width="300" height="98" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] []">
+        <node x="245" y="10" width="45" height="20"/>
+        <node x="105" y="10" width="95" height="20"/>
+        <node x="236" y="59" width="45" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>

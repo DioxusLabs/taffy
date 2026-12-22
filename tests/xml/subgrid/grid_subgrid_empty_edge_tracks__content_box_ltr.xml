@@ -1,0 +1,17 @@
+<test name="grid_subgrid_empty_edge_tracks__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-rows="auto auto" grid-template-columns="auto auto auto">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" padding-top="10px" padding-left="40px" padding-bottom="30px" padding-right="20px" border-top="2px" border-left="2px" border-bottom="2px" border-right="2px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 3">
+        <div box-sizing="content-box" direction="ltr" position="relative" width="50px" height="15px" grid-column-start="2"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="114" height="59" resolved-rows="27px 32px" resolved-columns="42px 50px 22px">
+      <node x="0" y="0" width="114" height="59" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] [] []">
+        <node x="42" y="12" width="50" height="15"/>
+      </node>
+    </node>
+  </expectations>
+</test>

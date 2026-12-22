@@ -1,0 +1,27 @@
+<test name="grid_subgrid_rows_measured_at_column_width__border_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" direction="rtl" position="absolute" width="120px" grid-template-rows="auto auto" grid-template-columns="40px 1fr">
+      <div display="grid" direction="rtl" position="relative" padding-top="0px" padding-left="10px" padding-bottom="0px" padding-right="10px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 2">
+        <text direction="rtl" position="relative">
+          HH​HH​HH
+        </text>
+        <text direction="rtl" position="relative">
+          HHHH​HHHH​HHHH
+        </text>
+        <text direction="rtl" position="relative">
+          HH​HH
+        </text>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="120" height="50" resolved-rows="30px 20px" resolved-columns="40px 80px">
+      <node x="0" y="0" width="120" height="50" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] []">
+        <node x="80" y="0" width="30" height="30"/>
+        <node x="10" y="0" width="70" height="30"/>
+        <node x="80" y="30" width="30" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>
