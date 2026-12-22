@@ -5,10 +5,7 @@ use crate::style::{
     CoreStyle, LengthPercentageAuto, Overflow, Position,
 };
 use crate::style_helpers::TaffyMaxContent;
-use crate::tree::{
-    AxisStaticPosition, LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates,
-    OofPositioningArea,
-};
+use crate::tree::{AxisStaticPosition, LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidate, OofCandidates};
 use crate::tree::{Baselines, CollapsibleMarginSet, Layout, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
@@ -325,6 +322,7 @@ use super::common::scrollable_overflow::{
     ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
 };
 use super::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
+use super::oof::padding_box_area;
 
 /// Per-child data that is accumulated and modified over the course of the layout algorithm
 struct BlockItem {
@@ -593,7 +591,8 @@ fn compute_inner(
         width: known_dimensions.width,
         height: known_dimensions.height.filter(|_| inputs.known_dimensions_are_definite.height),
     };
-    let container_content_box_size = percentage_basis_dimensions.maybe_sub(content_box_inset.sum_axes());
+    let container_content_box_size =
+        percentage_basis_dimensions.maybe_sub(content_box_inset.sum_axes()).maybe_max(Size::ZERO);
 
     let overflow = style.overflow();
     let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
@@ -640,7 +639,7 @@ fn compute_inner(
 
     // 2. Compute container width
     let container_outer_width = known_dimensions.width.unwrap_or_else(|| {
-        let available_width = available_space.width.maybe_sub(content_box_inset.horizontal_axis_sum());
+        let available_width = available_space.width.maybe_sub(content_box_inset.horizontal_axis_sum()).maybe_max(0.0);
         let intrinsic_width = determine_content_based_container_width(tree, &items, available_width)
             + content_box_inset.horizontal_axis_sum();
         intrinsic_width.maybe_clamp(min_size.width, max_size.width).maybe_max(Some(padding_border_size.width))
@@ -877,12 +876,9 @@ fn compute_inner(
         }
     }
 
-    let absolute_position_inset = resolved_border + scrollbar_gutter;
-    let absolute_position_area = final_outer_size - absolute_position_inset.sum_axes();
-    let absolute_position_offset = Point { x: absolute_position_inset.left, y: absolute_position_inset.top };
     output.oof_candidates = candidates;
     output.oof_positioning_area =
-        Some(OofPositioningArea { size: absolute_position_area, offset: absolute_position_offset });
+        Some(padding_box_area(final_outer_size, resolved_border + scrollbar_gutter, direction));
 
     #[cfg(feature = "content_size")]
     {
@@ -1064,7 +1060,7 @@ fn resolve_stretch_height(
     if !margins_treated_as_zero.end {
         height -= item_margin.bottom;
     }
-    Some(height)
+    Some(f32_max(height, 0.0))
 }
 
 /// Compute the offset applied to a box by its `inset` if it is `position: relative` (CSS2.2 9.4.3).
@@ -1115,7 +1111,7 @@ fn determine_content_based_container_width(
                 match resolve_sizing_keyword(item.size_style.width, None, None, |val, basis| tree.calc(val, basis)) {
                     Some(SizingKeywordResolution::Measure(available_width)) => available_width,
                     Some(SizingKeywordResolution::Exact(width)) => AvailableSpace::Definite(width),
-                    None => available_space.width.maybe_sub(item_x_margin_sum),
+                    None => available_space.width.maybe_sub(item_x_margin_sum).maybe_max(0.0),
                 };
             let width = tree.measure_child_size(
                 item.node_id,
@@ -1257,7 +1253,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
         padding: resolved_padding,
     };
     let container_percentage_resolution_height =
-        container_percentage_resolution_height.maybe_sub(resolved_content_box_inset.vertical_axis_sum());
+        container_percentage_resolution_height.maybe_sub(resolved_content_box_inset.vertical_axis_sum()).maybe_max(0.0);
     let parent_size = Size { width: Some(container_inner_width), height: container_percentage_resolution_height };
     // Vertical available space in block flow is indefinite, NOT a min-content
     // constraint: MaxContent is taffy's representation of "indefinite".

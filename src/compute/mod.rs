@@ -156,11 +156,11 @@ pub fn compute_root_layout(
             layout.size - Size { width: area_inset.horizontal_axis_sum(), height: area_inset.vertical_axis_sum() };
         let (area_width, area_x) = match icb_size.width {
             Some(width) => ((width - layout.scrollbar_size.width).max(0.0), -layout.location.x),
-            None => (root_padding_box_size.width, area_inset.left),
+            None => (root_padding_box_size.width.max(0.0), area_inset.left),
         };
         let (area_height, area_y) = match icb_size.height {
             Some(height) => ((height - layout.scrollbar_size.height).max(0.0), -layout.location.y),
-            None => (root_padding_box_size.height, area_inset.top),
+            None => (root_padding_box_size.height.max(0.0), area_inset.top),
         };
         let area_size = Size { width: area_width, height: area_height };
         let area_offset = Point { x: area_x, y: area_y };

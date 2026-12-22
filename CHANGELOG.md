@@ -5,6 +5,7 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- The content box of a container is no longer negative when its scrollbar gutters are larger than the container, or when a child's margins are larger than it. Percentages resolved against the negative size, which made paddings negative and could trip a debug assertion.
 
 ## 0.17.0
 
