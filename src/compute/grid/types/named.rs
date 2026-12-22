@@ -362,7 +362,7 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
         }
 
         let mut current_line = 0;
-        if let Some(mut column_tracks) = style.grid_template_columns() {
+        if let Some(mut column_tracks) = style.grid_template_columns().into_track_list() {
             if let Some(column_line_names_iter) = style.grid_template_column_names() {
                 for line_names in column_line_names_iter {
                     current_line += 1;
@@ -428,7 +428,7 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
         }
 
         let mut current_line = 0;
-        if let Some(mut row_tracks) = style.grid_template_rows() {
+        if let Some(mut row_tracks) = style.grid_template_rows().into_track_list() {
             if let Some(row_line_names_iter) = style.grid_template_row_names() {
                 for line_names in row_line_names_iter {
                     current_line += 1;

@@ -83,7 +83,7 @@ mod compressible_replaced {
         let container = Style {
             display: Display::Grid,
             size: Size { width: length(0.0), height: auto() },
-            grid_template_columns: vec![fr(1.0)],
+            grid_template_columns: vec![fr(1.0)].into(),
             ..Default::default()
         };
         let child = Style {

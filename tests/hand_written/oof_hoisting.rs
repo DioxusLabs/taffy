@@ -565,7 +565,7 @@ mod oof_hoisting {
         let grid_style = Style {
             display: Display::Grid,
             position: Position::Relative,
-            grid_template_columns: vec![length(100.0), length(100.0)],
+            grid_template_columns: vec![length(100.0), length(100.0)].into(),
             ..Default::default()
         };
         let container = tree.new_with_children(grid_style.clone(), &[abs, in_flow]).unwrap();

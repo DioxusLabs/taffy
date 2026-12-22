@@ -868,7 +868,7 @@ fn intrinsic_auto_repeat_track_sizes<Tree: LayoutGridContainer>(
     };
     let mut tracks_before_repeat = 0usize;
     let mut repeat_track_count = 0usize;
-    for track_def in template.into_iter().flatten() {
+    for track_def in template.into_track_list().into_iter().flatten() {
         match track_def {
             GenericGridTemplateComponent::Single(_) => tracks_before_repeat += 1,
             GenericGridTemplateComponent::Repeat(repeat) => match repeat.count() {
@@ -1074,7 +1074,9 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         GridLanesDirection::Column => AbstractAxis::Inline,
         GridLanesDirection::Normal => {
             let has_tracks = |template: Option<_>| template.into_iter().flatten().next().is_some();
-            if !has_tracks(style.grid_template_columns()) && has_tracks(style.grid_template_rows()) {
+            if !has_tracks(style.grid_template_columns().into_track_list())
+                && has_tracks(style.grid_template_rows().into_track_list())
+            {
                 AbstractAxis::Block
             } else {
                 AbstractAxis::Inline
