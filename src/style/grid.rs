@@ -921,6 +921,19 @@ impl Line<NonNamedGridPlacement> {
     }
 }
 
+impl Line<OriginZeroLine> {
+    /// Clamp the lines into a subgridded axis, preserving a span of at least 1 track.
+    /// Areas entirely outside of the subgrid are moved into its nearest track.
+    ///
+    /// See: <https://www.w3.org/TR/css-grid-2/#subgrid-implicit>
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        let last_line = track_count.clamp(1, MAX_GRID_TRACKS) as i16;
+        let start = self.start.0.clamp(0, last_line - 1);
+        let end = self.end.0.clamp(start + 1, last_line);
+        Line { start: OriginZeroLine(start), end: OriginZeroLine(end) }
+    }
+}
+
 impl Line<OriginZeroGridPlacement> {
     #[inline]
     /// Whether the track position is definite in this axis (or the item will need auto placement)
@@ -947,6 +960,16 @@ impl Line<OriginZeroGridPlacement> {
             (GP::Auto, GP::Line(line)) => Line { start: line - 1, end: line },
             _ => panic!("resolve_definite_grid_tracks should only be called on definite grid tracks"),
         }
+    }
+
+    /// Clamp the placement into a subgridded axis, which has exactly `track_count` tracks and never gains implicit ones
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        use OriginZeroGridPlacement as GP;
+        if self.is_definite() {
+            let lines = self.resolve_definite_grid_lines().clamp_to_adopted_tracks(track_count);
+            return Line { start: GP::Line(lines.start), end: GP::Line(lines.end) };
+        }
+        Line { start: GP::Span(self.indefinite_span().min(track_count)), end: GP::Auto }
     }
 
     /// For absolutely positioned items:
