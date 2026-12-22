@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Test description
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template-columns: [a] 20px [b] 30px [c] 40px [b] 50px [d];">
+  <div style="display: grid; grid-column: 2 / -1; grid-template-columns: subgrid [own] [] [last];">
+    <div style="grid-column: b 2; height: 10px;"></div>
+    <div style="grid-column: own; height: 10px;"></div>
+    <div style="grid-column: last / d; height: 10px;"></div>
+    <div style="grid-column: c / d; height: 10px;"></div>
+  </div>
+</div>
+
+</body>
+</html>

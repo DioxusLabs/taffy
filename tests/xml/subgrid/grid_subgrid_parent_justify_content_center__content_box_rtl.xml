@@ -1,0 +1,27 @@
+<test name="grid_subgrid_parent_justify_content_center__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" align-content="center" justify-content="center" width="400px" height="200px" row-gap="10px" column-gap="10px" grid-template-rows="30px 40px" grid-template-columns="50px 60px 70px">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" padding-top="5px" padding-left="5px" padding-bottom="5px" padding-right="5px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 3">
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="400" height="200" resolved-rows="30px 40px" resolved-columns="50px 60px 70px">
+      <node x="100" y="60" width="200" height="80" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] [] []">
+        <node x="150" y="5" width="45" height="25"/>
+        <node x="80" y="5" width="60" height="25"/>
+        <node x="5" y="5" width="65" height="25"/>
+        <node x="150" y="40" width="45" height="35"/>
+        <node x="80" y="40" width="60" height="35"/>
+        <node x="5" y="40" width="65" height="35"/>
+      </node>
+    </node>
+  </expectations>
+</test>

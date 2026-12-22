@@ -1,0 +1,27 @@
+<test name="grid_subgrid_parent_space_between_own_gap__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" justify-content="space-between" width="400px" row-gap="10px" column-gap="10px" grid-template-rows="30px 40px" grid-template-columns="50px 60px 70px">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" row-gap="4px" column-gap="4px" grid-template-rows="subgrid" grid-template-columns="subgrid" grid-row-start="span 2" grid-column-start="span 3">
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+        <div box-sizing="content-box" direction="rtl" position="relative"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="400" height="80" resolved-rows="30px 40px" resolved-columns="50px 60px 70px">
+      <node x="0" y="0" width="400" height="80" resolved-rows="subgrid [] [] []" resolved-columns="subgrid [] [] [] []">
+        <node x="297" y="0" width="103" height="33"/>
+        <node x="127" y="0" width="166" height="33"/>
+        <node x="0" y="0" width="123" height="33"/>
+        <node x="297" y="37" width="103" height="43"/>
+        <node x="127" y="37" width="166" height="43"/>
+        <node x="0" y="37" width="123" height="43"/>
+      </node>
+    </node>
+  </expectations>
+</test>

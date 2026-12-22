@@ -1,0 +1,31 @@
+<test name="grid_subgrid_own_axis_percentage_tracks__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" width="300px" grid-template-rows="auto auto">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" justify-self="start" grid-template-rows="subgrid" grid-template-columns="50% 25% 25%" grid-row-start="span 2">
+        <text box-sizing="content-box" direction="ltr" position="relative">
+          HHHH
+        </text>
+        <text box-sizing="content-box" direction="ltr" position="relative">
+          HHHHHH
+        </text>
+        <text box-sizing="content-box" direction="ltr" position="relative">
+          HH
+        </text>
+        <text box-sizing="content-box" direction="ltr" position="relative">
+          HHHH​HHHH​HHHH​HHHH​HHHH
+        </text>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="30" resolved-rows="10px 20px" resolved-columns="300px">
+      <node x="0" y="0" width="280" height="30" resolved-rows="subgrid [] [] []" resolved-columns="140px 70px 70px">
+        <node x="0" y="0" width="140" height="10"/>
+        <node x="140" y="0" width="70" height="10"/>
+        <node x="210" y="0" width="70" height="10"/>
+        <node x="0" y="10" width="140" height="20"/>
+      </node>
+    </node>
+  </expectations>
+</test>
