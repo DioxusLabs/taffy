@@ -805,7 +805,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub justify_content: JustifyContent,
     /// How large should the gaps between items in a grid or flex container be?
     ///
-    /// `None` is the CSS value `normal`, which is a gap of zero.
+    /// `None` is the CSS value `normal`. In a subgridded axis it is the same gap as the parent grid's, and everywhere
+    /// else it is zero.
     #[cfg(any(feature = "flexbox", feature = "grid"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub gap: Size<Option<LengthPercentage>>,

@@ -1,12 +1,15 @@
 //! Contains GridItem used to represent a single grid item during layout
-use super::GridTrack;
+use super::{GridTrack, TrackCounts};
 use crate::compute::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 use crate::compute::grid::OriginZeroLine;
 use crate::geometry::AbstractAxis;
-use crate::geometry::{Line, Point, Rect, Size};
+use crate::geometry::{InBothAbsAxis, Line, Point, Rect, Size};
 use crate::style::CalcHandle;
 use crate::style::{AlignItems, AlignSelf, AvailableSpace, Dimension, LengthPercentageAuto, Overflow};
-use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidates, SizingMode};
+use crate::style_helpers::*;
+use crate::tree::{
+    LayoutInput, LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidates, RequestedAxis, RunMode, SizingMode,
+};
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{AlignItemsKeyword, BoxSizing, GridItemStyle, LengthPercentage};
@@ -21,8 +24,24 @@ pub(in super::super) struct KnownDimensionsCacheEntry {
     known_dimensions: Size<Option<f32>>,
 }
 
+/// Extra sizing information for an item of a subgrid, while it takes part in sizing the tracks of an ancestor grid.
+/// The item's placement in the axis being sized is in the ancestor's tracks.
+#[derive(Debug, Clone, Copy)]
+pub(in super::super) struct LiftedItem {
+    /// The index (in the nest) of the subgrid that the item belongs to
+    pub subgrid: usize,
+    /// The item's placement within that subgrid, in the axis being sized
+    pub lines: Line<OriginZeroLine>,
+    /// The margin, border, padding and gutter differences of the subgrids between the item and the ancestor grid,
+    /// at both of the item's edges in the axis being sized
+    pub extra_margin: f32,
+    /// The size of the item's grid area in the other axis, whose tracks may belong to a different grid.
+    /// `None` if those tracks haven't been sized yet.
+    pub other_axis_area_size: Option<f32>,
+}
+
 /// Represents a single grid item
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(in super::super) struct GridItem {
     /// The id of the node that this item represents
     pub node: NodeId,
@@ -106,6 +125,9 @@ pub(in super::super) struct GridItem {
     /// Final height. Used to compute baseline alignment for the container.
     pub height: f32,
 
+    /// Set if this is an item of a subgrid that is taking part in sizing an ancestor grid's tracks
+    pub lifted: Option<LiftedItem>,
+
     /// Out-of-flow candidates bubbled out of this item's subtree (anchors relative to the
     /// container's border box)
     pub oof_candidates: OofCandidates,
@@ -154,7 +176,86 @@ impl GridItem {
             minimum_contribution_cache: Size::NONE,
             y_position: 0.0,
             height: 0.0,
+            lifted: None,
             oof_candidates: OofCandidates::NONE,
+        }
+    }
+
+    /// Make the item fill its grid area in each axis in which it is subgridded. The alignment and sizing properties
+    /// of a subgrid are ignored in its subgridded axes.
+    ///
+    /// <https://www.w3.org/TR/css-grid-2/#subgrid-box-alignment>
+    pub fn stretch_subgridded_axes(&mut self, axes: InBothAbsAxis<bool>) {
+        let auto_to_zero =
+            |margin: LengthPercentageAuto| if margin.is_auto() { LengthPercentageAuto::ZERO } else { margin };
+        self.aspect_ratio = None;
+        if axes.horizontal {
+            self.size.width = Dimension::AUTO;
+            self.min_size.width = LengthPercentageAuto::AUTO;
+            self.max_size.width = LengthPercentageAuto::AUTO;
+            self.margin.left = auto_to_zero(self.margin.left);
+            self.margin.right = auto_to_zero(self.margin.right);
+            self.justify_self = AlignSelf::STRETCH;
+        }
+        if axes.vertical {
+            self.size.height = Dimension::AUTO;
+            self.min_size.height = LengthPercentageAuto::AUTO;
+            self.max_size.height = LengthPercentageAuto::AUTO;
+            self.margin.top = auto_to_zero(self.margin.top);
+            self.margin.bottom = auto_to_zero(self.margin.bottom);
+            self.align_self = AlignSelf::STRETCH;
+        } else if self.align_self.keyword == AlignItemsKeyword::Baseline {
+            // TODO: Support baseline alignment of subgrids
+            self.align_self = AlignSelf::START;
+        }
+    }
+
+    /// Set the columns that the item spans in the grid that has the given columns
+    pub fn set_column(&mut self, column: Line<OriginZeroLine>, counts: TrackCounts, tracks: &[GridTrack]) {
+        self.column = column;
+        self.column_indexes = column.map(|line| line.into_track_vec_index(counts) as u16);
+        self.crosses_flexible_column = self.spans_track_matching(AbstractAxis::Inline, tracks, GridTrack::is_flexible);
+        self.crosses_intrinsic_column =
+            self.spans_track_matching(AbstractAxis::Inline, tracks, GridTrack::has_intrinsic_sizing_function);
+    }
+
+    /// Set the rows that the item spans in the grid that has the given rows
+    pub fn set_row(&mut self, row: Line<OriginZeroLine>, counts: TrackCounts, tracks: &[GridTrack]) {
+        self.row = row;
+        self.row_indexes = row.map(|line| line.into_track_vec_index(counts) as u16);
+        self.crosses_flexible_row = self.spans_track_matching(AbstractAxis::Block, tracks, GridTrack::is_flexible);
+        self.crosses_intrinsic_row =
+            self.spans_track_matching(AbstractAxis::Block, tracks, GridTrack::has_intrinsic_sizing_function);
+    }
+
+    /// Clear the results that are only valid for a single run of the track sizing algorithm
+    pub fn clear_size_caches(&mut self) {
+        self.grid_area_size_cache = None;
+        self.known_dimensions_cache = None;
+        self.min_content_contribution_cache = Size::NONE;
+        self.max_content_contribution_cache = Size::NONE;
+        self.minimum_contribution_cache = Size::NONE;
+    }
+
+    /// The input for laying the item out into a grid area. The area may not be known yet in either axis.
+    pub fn layout_input(&self, tree: &mut impl LayoutPartialTree, grid_area_size: Size<Option<f32>>) -> LayoutInput {
+        // Unlike in size contributions, percentage margins aren't cyclic here
+        let mut margins =
+            self.margin.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis)).sum_axes();
+        margins.height += self.baseline_shim;
+        let known_dimensions = self.known_dimensions(tree, grid_area_size, margins);
+        let available_space = self
+            .available_space_minus_margins(grid_area_size, grid_area_size, tree)
+            .map(|size| size.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite));
+        LayoutInput {
+            run_mode: RunMode::PerformLayout,
+            sizing_mode: SizingMode::InherentSize,
+            axis: RequestedAxis::Both,
+            known_dimensions,
+            known_dimensions_are_definite: Size { width: true, height: true },
+            parent_size: grid_area_size,
+            available_space: self.keyword_adjusted_available_space(grid_area_size, available_space, tree),
+            vertical_margins_are_collapsible: Line::FALSE,
         }
     }
 
@@ -308,7 +409,8 @@ impl GridItem {
                 return entry.known_dimensions;
             }
         }
-        let known_dimensions = self.known_dimensions(tree, grid_area_size);
+        let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
+        let known_dimensions = self.known_dimensions(tree, grid_area_size, margins);
         self.known_dimensions_cache = Some(KnownDimensionsCacheEntry { grid_area_size, known_dimensions });
         known_dimensions
     }
@@ -330,9 +432,8 @@ impl GridItem {
         &self,
         tree: &mut impl LayoutPartialTree,
         grid_area_size: Size<Option<f32>>,
+        margins: Size<f32>,
     ) -> Size<Option<f32>> {
-        let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-
         let aspect_ratio = self.aspect_ratio;
         // CSS resolves percentage padding and border against the inline size of the containing
         // block. For a grid item under intrinsic measurement, that inline-size basis is the grid
@@ -476,6 +577,12 @@ impl GridItem {
                 .sum::<Option<f32>>(),
         );
 
+        if let Some(lifted) = &self.lifted {
+            size.set(axis, size.get(axis).map(|size| f32_max(size - lifted.extra_margin, 0.0)));
+            size.set(axis.other(), lifted.other_axis_area_size);
+            return size;
+        }
+
         size.set(
             axis.other(),
             other_axis_tracks[self.track_range_excluding_lines(axis.other())]
@@ -512,6 +619,12 @@ impl GridItem {
             self.grid_area_size_cache = Some(grid_area_size);
             grid_area_size
         })
+    }
+
+    /// The extra margin that the item has in the axis being sized because of the subgrids that it was lifted out of
+    #[inline(always)]
+    pub fn lifted_margin(&self) -> f32 {
+        self.lifted.map_or(0.0, |lifted| lifted.extra_margin)
     }
 
     /// Compute the item's resolved margins for size contributions. Horizontal percentage margins always resolve
@@ -816,8 +929,9 @@ impl GridItem {
                         tree.resolve_calc_value(val, basis)
                     });
                 let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-                minimum_contribution
-                    .maybe_min(limit.map(|limit| f32_max(limit - margins.get(axis), padding_border_size.get(axis))))
+                minimum_contribution.maybe_min(limit.map(|limit| {
+                    f32_max(limit - margins.get(axis) - self.lifted_margin(), padding_border_size.get(axis))
+                }))
             } else {
                 0.0
             }

@@ -122,6 +122,7 @@ struct NamedLineResolverAxis<'a, S: CheapCloneStr> {
 
 /// Resolver that takes grid lines names and area names as input and can then be used to
 /// resolve line names of grid placement properties into line numbers.
+#[derive(Default)]
 pub(crate) struct NamedLineResolver<S: CheapCloneStr> {
     /// Map of row line names to line numbers. Each line name may correspond to multiple lines
     /// so we store a `SmallVec`
@@ -167,9 +168,19 @@ impl SubgridLines {
         (self.span.end.0 as i32 - self.span.start.0 as i32) as u16
     }
 
+    /// Convert a placement in the subgrid into a placement in the parent grid
+    pub(crate) fn to_parent_lines(self, lines: Line<OriginZeroLine>) -> Line<OriginZeroLine> {
+        let Line { start, end } = self.span;
+        if self.reversed {
+            Line { start: OriginZeroLine(end.0 - lines.end.0), end: OriginZeroLine(end.0 - lines.start.0) }
+        } else {
+            Line { start: OriginZeroLine(start.0 + lines.start.0), end: OriginZeroLine(start.0 + lines.end.0) }
+        }
+    }
+
     /// Convert a one-indexed line of the parent grid into a one-indexed line of the subgrid.
     /// Returns `None` if the line is outside of the subgrid.
-    fn from_parent_line(&self, parent_line: u32) -> Option<u32> {
+    fn parent_line_to_subgrid(&self, parent_line: u32) -> Option<u32> {
         let (start, end) = (self.span.start.0 as i32, self.span.end.0 as i32);
         let line = oz_line(parent_line);
         if line < start || line > end {
@@ -180,14 +191,14 @@ impl SubgridLines {
 
     /// Clamp the start and end lines of an area of the parent grid to the subgrid, and convert them into lines of the
     /// subgrid. Returns `None` if no part of the area is inside of the subgrid.
-    fn from_parent_area(&self, start: u32, end: u32) -> Option<Line<u32>> {
+    fn parent_area_to_subgrid(&self, start: u32, end: u32) -> Option<Line<u32>> {
         let first_line = (self.span.start.0 as i32 + 1).max(1) as u32;
         let last_line = (self.span.end.0 as i32 + 1).max(0) as u32;
         let (start, end) = (start.max(first_line), end.min(last_line));
         if start >= end {
             return None;
         }
-        let (start, end) = (self.from_parent_line(start)?, self.from_parent_line(end)?);
+        let (start, end) = (self.parent_line_to_subgrid(start)?, self.parent_line_to_subgrid(end)?);
         Some(Line { start: start.min(end), end: start.max(end) })
     }
 }
@@ -658,7 +669,7 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
         }
 
         for (name, positions) in parent_lines {
-            for line in positions.iter().filter_map(|line| subgrid_lines.from_parent_line(*line)) {
+            for line in positions.iter().filter_map(|line| subgrid_lines.parent_line_to_subgrid(*line)) {
                 upsert_line_name_map(lines, &mut self.areas, axis, name.0.clone(), line);
             }
         }
@@ -675,7 +686,7 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
         for (name, area) in parent_areas.chain(parent.inherited_areas.iter().cloned()) {
             let edge = |end| area.line(axis, end).copied();
             let (Some(start), Some(end)) = (edge(GridAreaEnd::Start), edge(GridAreaEnd::End)) else { continue };
-            let Some(area_lines) = subgrid_lines.from_parent_area(start, end) else { continue };
+            let Some(area_lines) = subgrid_lines.parent_area_to_subgrid(start, end) else { continue };
 
             let mut inherited_area = AreaLines::default();
             for (end, suffix, line) in

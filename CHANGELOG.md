@@ -7,7 +7,8 @@
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
 - Fix absolutely positioned children of a `TaffyTree` node being placed against a stale grid area after the node stops being a grid container.
 - `length()` and `percent()` work with `Option<T>` for any type they support, rather than only `Option<f32>`.
-- Style types and CSS parsing for `subgrid`. Layout does not support subgrids yet, and treats `subgrid` as `none`.
+- Support for subgrids: `grid-template-rows: subgrid` and `grid-template-columns: subgrid`, including nested and single-axis subgrids, line name lists and mixed `direction`. Baseline alignment is not yet shared between a subgrid and its parent, and a subgrid that is baseline-aligned is start-aligned instead.
+- Trees that implement `LayoutGridContainer` themselves opt in to subgrid support by implementing `get_subgrid_container_style` and `compute_subgrid_layout`. Without them, `subgrid` is treated as `none`. Trees that use a `Cache` should call the new `Cache::clear_entries` after laying out a subgrid.
 
 ### Breaking changes
 

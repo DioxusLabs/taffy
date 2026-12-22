@@ -47,7 +47,7 @@ pub use self::block::{BlockContext, BlockFormattingContext, compute_block_align_
 pub use self::flexbox::compute_flexbox_layout;
 
 #[cfg(feature = "grid")]
-pub use self::grid::compute_grid_layout;
+pub use self::grid::{SubgridContext, compute_grid_layout, compute_subgrid_layout};
 
 #[cfg(feature = "grid_lanes")]
 pub use self::grid::compute_grid_lanes_layout;

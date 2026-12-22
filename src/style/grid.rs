@@ -184,7 +184,7 @@ pub enum GridTemplate<S: CheapCloneStr = DefaultCheapStr> {
     Tracks(Vec<GridTemplateComponent<S>>),
     /// `subgrid`, followed by an optional list of line names
     ///
-    /// Layout does not support subgrids yet, and treats this as `none`.
+    /// Treated as `none` if the node's parent isn't a grid, or if the node has layout or paint containment.
     // Boxed slice rather than `Vec` so that `GridTemplate` is no larger than a `Vec`
     Subgrid(Box<[GridLineNameComponent<S>]>),
 }
@@ -368,7 +368,8 @@ pub trait GridContainerStyle: CoreStyle {
 
     /// How large should the gaps between items in a grid or flex container be?
     ///
-    /// `None` is the CSS value `normal`, which is a gap of zero.
+    /// `None` is the CSS value `normal`. In a subgridded axis it is the same gap as the parent grid's, and everywhere
+    /// else it is zero.
     #[inline(always)]
     fn gap(&self) -> Size<Option<LengthPercentage>> {
         Style::<Self::CustomIdent>::DEFAULT.gap

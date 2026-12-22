@@ -1,7 +1,7 @@
 //! Contains GridTrack used to represent a single grid track (row/column) during layout
 use crate::style::CalcHandle;
 use crate::{
-    prelude::TaffyZero,
+    prelude::{TaffyAuto, TaffyZero},
     style::{LengthPercentage, MaxTrackSizingFunction, MinTrackSizingFunction},
     util::sys::f32_min,
 };
@@ -58,6 +58,10 @@ pub(in super::super) struct GridTrack {
     /// See: https://www.w3.org/TR/css3-grid-layout/#infinitely-growable
     pub infinitely_growable: bool,
 
+    /// The margin, border and padding of any subgrids that have an edge in this track. This is the minimum base size
+    /// of a track with an intrinsic min track sizing function.
+    pub subgrid_edge_margin: f32,
+
     /// The resolved `fit-content()` limit of the max track sizing function (infinity if it is not `fit-content()`
     /// or the limit cannot be resolved). Resolved once per track sizing pass by `resolve_fit_content_limit`.
     pub fit_content_limit: f32,
@@ -83,6 +87,7 @@ impl GridTrack {
             base_size_planned_increase: 0.0,
             growth_limit_planned_increase: 0.0,
             infinitely_growable: false,
+            subgrid_edge_margin: 0.0,
             fit_content_limit: f32::INFINITY,
         }
     }
@@ -102,6 +107,17 @@ impl GridTrack {
             MinTrackSizingFunction::from(size),
             MaxTrackSizingFunction::from(size),
         )
+    }
+
+    /// Set the size that a track or gutter of a subgrid has adopted from its parent grid.
+    /// `None` means that the parent's track hasn't been sized yet.
+    pub fn set_adopted_size(&mut self, size: Option<f32>) {
+        let size_style = size.map(LengthPercentage::length);
+        self.min_track_sizing_function = size_style.map_or(MinTrackSizingFunction::AUTO, |size| size.into());
+        self.max_track_sizing_function = size_style.map_or(MaxTrackSizingFunction::AUTO, |size| size.into());
+        self.base_size = size.unwrap_or(0.0);
+        self.growth_limit = self.base_size;
+        self.content_alignment_adjustment = 0.0;
     }
 
     /// Mark a GridTrack as collapsed. Also sets both of the track's sizing functions
