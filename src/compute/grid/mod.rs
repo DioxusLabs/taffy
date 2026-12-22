@@ -21,6 +21,7 @@ use alignment::{align_and_position_item, align_tracks};
 use explicit_grid::{AutoRepeatStrategy, compute_explicit_grid_size_in_axis, initialize_grid_tracks};
 use implicit_grid::compute_grid_size_estimate;
 use placement::{ItemPlacement, place_grid_items};
+use subgrid::{SubgridAttachment, SubgridItem, automatic_subgrid_span, subgridded_axes};
 use track_sizing::{
     determine_if_item_crosses_flexible_or_intrinsic_tracks, resolve_item_track_indexes, track_sizing_algorithm,
 };
@@ -43,6 +44,7 @@ mod implicit_grid;
 #[cfg(feature = "grid_lanes")]
 mod lanes;
 mod placement;
+mod subgrid;
 mod track_sizing;
 mod types;
 mod util;
@@ -243,6 +245,8 @@ struct PlacedGrid<S: CheapCloneStr> {
     row_line_names: GridLineNames<S>,
     /// Whether any item participates in baseline alignment
     has_baseline_aligned_item: bool,
+    /// The items that are subgrids of this grid
+    subgrids: Vec<SubgridItem>,
 }
 
 impl<S: CheapCloneStr> PlacedGrid<S> {
@@ -366,7 +370,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     }
 
-    let mut grid = place_grid(tree, node, style, &constants);
+    let mut grid = place_grid(tree, node, style, &constants, None);
     let container_border_box = size_grid(tree, &mut grid, &constants, inputs);
 
     // If only the container's size has been requested
@@ -378,11 +382,14 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 }
 
 /// Resolve the explicit grid, place the items and initialise the tracks (steps 2 to 5 of `compute_grid_layout`)
+///
+/// If the grid is a subgrid then `subgrid` describes how it is attached to its parent grid.
 fn place_grid<Tree: LayoutGridContainer>(
     tree: &Tree,
     node: NodeId,
     style: Tree::GridContainerStyle<'_>,
     constants: &GridContainerConstants,
+    subgrid: Option<SubgridAttachment<'_, Tree::CustomIdent>>,
 ) -> PlacedGrid<Tree::CustomIdent> {
     let GridContainerConstants {
         padding_border_size,
@@ -448,11 +455,21 @@ fn place_grid<Tree: LayoutGridContainer>(
 
     // Clamp the explicit grid to MAX_GRID_TRACKS tracks in each axis
     // https://www.w3.org/TR/css-grid-1/#overlarge-grids
-    let explicit_col_count = grid_template_col_count.max(name_resolver.area_column_count()).min(MAX_GRID_TRACKS);
-    let explicit_row_count = grid_template_row_count.max(name_resolver.area_row_count()).min(MAX_GRID_TRACKS);
+    let mut explicit_col_count = grid_template_col_count.max(name_resolver.area_column_count()).min(MAX_GRID_TRACKS);
+    let mut explicit_row_count = grid_template_row_count.max(name_resolver.area_row_count()).min(MAX_GRID_TRACKS);
 
     name_resolver.set_explicit_column_count(explicit_col_count);
     name_resolver.set_explicit_row_count(explicit_row_count);
+
+    // The explicit grid of a subgridded axis is the tracks that the subgrid spans in its parent, and there are no
+    // implicit tracks: https://www.w3.org/TR/css-grid-2/#subgrid-implicit
+    let mut adopted_track_counts = InBothAbsAxis { horizontal: None, vertical: None };
+    if let Some(subgrid) = &subgrid {
+        subgrid.inherit_line_names(tree, &style, &mut name_resolver);
+        adopted_track_counts = subgrid.adopted_track_counts();
+        explicit_col_count = adopted_track_counts.horizontal.unwrap_or(explicit_col_count);
+        explicit_row_count = adopted_track_counts.vertical.unwrap_or(explicit_row_count);
+    }
 
     // Build the per-line names of the explicit grid from the name resolver's collected pairs
     let column_line_names = name_resolver.detailed_line_names(AbsoluteAxis::Horizontal);
@@ -465,17 +482,41 @@ fn place_grid<Tree: LayoutGridContainer>(
     let child_count = tree.child_count(node);
     let mut items: Vec<GridItem> = Vec::with_capacity(child_count);
     let mut placements: Vec<ItemPlacement> = Vec::with_capacity(child_count);
+    let mut subgrids: Vec<SubgridItem> = Vec::new();
     for (index, child_node) in tree.child_ids(node).enumerate() {
         let child_style = tree.get_grid_child_style(child_node);
         if child_style.box_generation_mode() == BoxGenerationMode::None || child_style.position().is_out_of_flow() {
             continue;
         }
-        placements.push(InBothAbsAxis {
+        let mut placement = InBothAbsAxis {
             horizontal: name_resolver
                 .resolve_column_names(&child_style.grid_column())
                 .into_origin_zero(explicit_col_count),
             vertical: name_resolver.resolve_row_names(&child_style.grid_row()).into_origin_zero(explicit_row_count),
-        });
+        };
+
+        if let Some(container_style) = tree.get_subgrid_container_style(child_node) {
+            let axes = subgridded_axes(&container_style);
+            if axes.horizontal || axes.vertical {
+                if axes.horizontal {
+                    placement.horizontal =
+                        automatic_subgrid_span(placement.horizontal, container_style.grid_template_columns());
+                }
+                if axes.vertical {
+                    placement.vertical =
+                        automatic_subgrid_span(placement.vertical, container_style.grid_template_rows());
+                }
+                subgrids.push(SubgridItem { item_index: items.len(), axes });
+            }
+        }
+
+        if let Some(track_count) = adopted_track_counts.horizontal {
+            placement.horizontal = placement.horizontal.clamp_to_adopted_tracks(track_count);
+        }
+        if let Some(track_count) = adopted_track_counts.vertical {
+            placement.vertical = placement.vertical.clamp_to_adopted_tracks(track_count);
+        }
+        placements.push(placement);
         items.push(GridItem::new_with_style_and_order(
             child_node,
             child_style,
@@ -496,7 +537,6 @@ fn place_grid<Tree: LayoutGridContainer>(
     let mut cell_occupancy_matrix = CellOccupancyMatrix::with_track_counts(est_col_counts, est_row_counts);
     // `items` is in document order from here on (placement only fills in each item's grid area). The track
     // sizing and baseline passes sort references to the items rather than the items themselves.
-    let adopted_track_counts = InBothAbsAxis { horizontal: None, vertical: None };
     place_grid_items(&mut cell_occupancy_matrix, &mut items, &placements, style.grid_auto_flow(), adopted_track_counts);
 
     // Extract track counts from previous step (auto-placement can expand the number of tracks)
@@ -552,6 +592,7 @@ fn place_grid<Tree: LayoutGridContainer>(
         column_line_names,
         row_line_names,
         has_baseline_aligned_item,
+        subgrids,
     }
 }
 

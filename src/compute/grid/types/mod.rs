@@ -12,7 +12,7 @@ pub(crate) use coordinates::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_L
 pub(super) use grid_item::GridItem;
 pub(super) use grid_track::GridTrack;
 pub(super) use grid_track_counts::TrackCounts;
-pub(super) use named::{GridAreasMap, NamedLineResolver};
+pub(super) use named::{GridAreasMap, NamedLineResolver, SubgridLines, fixed_subgrid_line_count};
 pub use named::{GridLineNames, GridLineNamesIter};
 
 #[allow(unused_imports)]

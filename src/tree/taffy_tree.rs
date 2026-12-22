@@ -559,6 +559,12 @@ where
     }
 
     #[inline(always)]
+    fn get_subgrid_container_style(&self, child_node_id: NodeId) -> Option<Self::GridContainerStyle<'_>> {
+        let style = &self.taffy.nodes[child_node_id.into()].style;
+        (style.display == Display::Grid).then_some(style)
+    }
+
+    #[inline(always)]
     fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
         self.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
     }

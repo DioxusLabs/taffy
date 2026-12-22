@@ -374,6 +374,19 @@ fn oz_line(line: u32) -> i32 {
     line as i32 - 1
 }
 
+/// The number of lines in the `<line-name-list>` of a subgrid, excluding `repeat(auto-fill)`
+pub(crate) fn fixed_subgrid_line_count<Names, NameSets: ExactSizeIterator>(
+    components: impl Iterator<Item = GenericGridLineNameComponent<Names, NameSets>>,
+) -> u32 {
+    components.fold(0u32, |count, component| match component {
+        GenericGridLineNameComponent::Names(_) => count.saturating_add(1),
+        GenericGridLineNameComponent::Repeat(RepetitionCount::Count(n), name_sets) => {
+            count.saturating_add((n as u32).saturating_mul(name_sets.len() as u32))
+        }
+        GenericGridLineNameComponent::Repeat(RepetitionCount::AutoFill | RepetitionCount::AutoFit, _) => count,
+    })
+}
+
 /// Call `f` with the one-indexed line number and name of each name in the `<line-name-list>` of a subgrid
 /// which has `line_count` lines. Names for lines past the end of the subgrid are ignored.
 ///
@@ -389,12 +402,7 @@ fn for_each_subgrid_line_name<'a, S: CheapCloneStr, Names, NameSets>(
     use GenericGridLineNameComponent::{Names as Single, Repeat};
 
     // `auto-fill` repeats as many times as fit in the lines which the rest of the list leaves unnamed
-    let fixed_line_count = components.clone().fold(0u32, |count, component| match component {
-        Single(_) => count.saturating_add(1),
-        Repeat(RepetitionCount::Count(n), name_sets) => count.saturating_add(n as u32 * name_sets.len() as u32),
-        Repeat(RepetitionCount::AutoFill | RepetitionCount::AutoFit, _) => count,
-    });
-    let auto_fill_line_count = line_count.saturating_sub(fixed_line_count);
+    let auto_fill_line_count = line_count.saturating_sub(fixed_subgrid_line_count(components.clone()));
 
     let mut line = 1;
     for component in components {
@@ -617,7 +625,6 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
     /// `parent_areas` are the areas from the parent grid's own `grid-template-areas`.
     ///
     /// <https://www.w3.org/TR/css-grid-2/#subgrid-line-names>
-    #[cfg_attr(not(test), expect(dead_code, reason = "used once nested subgrids are collected"))]
     pub(crate) fn subgrid_axis(
         &mut self,
         style: &impl GridContainerStyle<CustomIdent = S>,
