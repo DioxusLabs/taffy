@@ -329,7 +329,7 @@ mod baseline {
             .new_with_children(
                 Style {
                     display: Display::GridLanes,
-                    grid_template_columns: vec![length(50.0), length(50.0)],
+                    grid_template_columns: vec![length(50.0), length(50.0)].into(),
                     ..Default::default()
                 },
                 &[tall, short, text],

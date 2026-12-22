@@ -130,7 +130,7 @@ fn build_skipped_spaces(item_count: usize) -> (TaffyTree, NodeId) {
     let style = Style {
         display: Display::GridLanes,
         size: Size { width: length(CONTAINER_WIDTH), height: auto() },
-        grid_template_columns: vec![fr(1.0), fr(1.0)],
+        grid_template_columns: vec![fr(1.0), fr(1.0)].into(),
         grid_auto_flow: GridAutoFlow::RowDense,
         ..Default::default()
     };
@@ -161,7 +161,7 @@ fn build_misaligned_skipped_spaces(item_count: usize) -> (TaffyTree, NodeId) {
     let style = Style {
         display: Display::GridLanes,
         size: Size { width: length(CONTAINER_WIDTH), height: auto() },
-        grid_template_columns: vec![fr(1.0); 4],
+        grid_template_columns: vec![fr(1.0); 4].into(),
         grid_auto_flow: GridAutoFlow::RowDense,
         ..Default::default()
     };
@@ -187,7 +187,7 @@ fn build_wide_spans(track_count: usize, item_count: usize) -> (TaffyTree, NodeId
     let style = Style {
         display: Display::GridLanes,
         size: Size { width: length(CONTAINER_WIDTH), height: auto() },
-        grid_template_columns: vec![fr(1.0); track_count],
+        grid_template_columns: vec![fr(1.0); track_count].into(),
         ..Default::default()
     };
     let root = taffy.new_with_children(style, &children).unwrap();
