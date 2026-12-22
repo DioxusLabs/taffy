@@ -34,6 +34,40 @@ fn border_on_a_single_axis_doesnt_increase_size() {
     }
 }
 
+/// An item whose padding and border are wider than its container can't be stretched to the container's width, so it
+/// overflows the container. It does so from the container's inline start edge, which is on the right in RTL.
+#[test]
+fn stretched_flex_item_with_padding_wider_than_its_container_overflows_from_the_start_edge() {
+    for flex_direction in [FlexDirection::Column, FlexDirection::ColumnReverse] {
+        for (direction, expected_x) in [(taffy::Direction::Ltr, 0.0), (taffy::Direction::Rtl, -12.0)] {
+            let mut taffy = new_test_tree();
+            let item = taffy
+                .new_leaf(Style {
+                    padding: Rect { left: length(15.0), ..Rect::zero() },
+                    border: Rect { right: length(5.0), ..Rect::zero() },
+                    ..Default::default()
+                })
+                .unwrap();
+            let container = taffy
+                .new_with_children(
+                    Style {
+                        direction,
+                        flex_direction,
+                        size: Size { width: length(8.0), height: auto() },
+                        ..Default::default()
+                    },
+                    &[item],
+                )
+                .unwrap();
+            taffy.compute_layout(container, Size::MAX_CONTENT).unwrap();
+
+            let layout = taffy.layout(item).unwrap();
+            assert_eq!(layout.size.width, 20.0, "{flex_direction:?} {direction:?}");
+            assert_eq!(layout.location.x, expected_x, "{flex_direction:?} {direction:?}");
+        }
+    }
+}
+
 #[test]
 #[ignore]
 fn padding_on_a_single_axis_doesnt_increase_size() {
