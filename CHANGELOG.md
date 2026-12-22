@@ -5,6 +5,7 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- A stretched flex item whose padding and border are larger than its line now overflows from the start edge in RTL columns instead of the end edge.
 
 ## 0.17.0
 
