@@ -228,3 +228,59 @@ fn change_to_parent_updates_subgrid() {
     }
     assert_eq!(rect(&tree, items[1]), [0.0, 30.0, 100.0, 20.0]);
 }
+
+/// The gutters are wider than the parent's tracks, but the subgrid's lines are still aligned with the parent's
+#[test]
+fn gap_wider_than_tracks() {
+    let mut tree = new_test_tree();
+    let full = tree.new_leaf(with_height(10.0)).unwrap();
+    tree.set_style(full, Style { grid_column: Line { start: line(1), end: line(-1) }, ..with_height(10.0) }).unwrap();
+    let last = tree.new_leaf(Style { grid_column: Line { start: line(4), end: auto() }, ..with_height(10.0) }).unwrap();
+    let style =
+        Style { grid_column: span(4), gap: Size { width: length(60.0), height: zero() }, ..grid("subgrid", "none") };
+    let subgrid = tree.new_with_children(style, &[full, last]).unwrap();
+    let root = tree.new_with_children(grid("repeat(4, 40px)", "none"), &[subgrid]).unwrap();
+    layout(&mut tree, root);
+
+    assert_eq!(rects(&tree, &[full, last]), [[0.0, 0.0, 160.0, 10.0], [150.0, 10.0, 10.0, 10.0]]);
+}
+
+/// Areas are clamped to the subgrid, so `a-end` is its last line and the items are placed in its last column
+#[test]
+fn own_template_areas_wider_than_subgrid() {
+    let mut tree = new_test_tree();
+    let items = [0, 1, -1].map(|index| {
+        let grid_column = Line { start: GridPlacement::NamedLine("a-end".into(), index), end: auto() };
+        tree.new_leaf(Style { grid_column, ..with_height(10.0) }).unwrap()
+    });
+    let area = GridTemplateArea { name: "a".into(), row_start: 1, row_end: 2, column_start: 2, column_end: 6 };
+    let style = Style {
+        grid_column: span(2),
+        grid_template_areas: Some(GridTemplateAreas { areas: vec![area], row_count: 1, column_count: 5 }),
+        ..grid("subgrid", "none")
+    };
+    let subgrid = tree.new_with_children(style, &items).unwrap();
+    let root = tree.new_with_children(grid("repeat(4, 40px)", "none"), &[subgrid]).unwrap();
+    layout(&mut tree, root);
+
+    assert_eq!(rects(&tree, &items), [[40.0, 0.0, 40.0, 10.0], [40.0, 10.0, 40.0, 10.0], [40.0, 20.0, 40.0, 10.0]]);
+}
+
+/// The subgrid's own columns are sized by its `max-content` width, which is limited by its `max-width`
+#[test]
+fn max_width_of_row_subgrid() {
+    let mut tree = new_test_tree();
+    let boxes = [(); 2].map(|_| tree.new_leaf(sized(100.0, 50.0)).unwrap());
+    let wrapper = Style { display: Display::Flex, flex_wrap: FlexWrap::Wrap, ..Default::default() };
+    let item = tree.new_with_children(wrapper, &boxes).unwrap();
+    let style = Style {
+        size: Size { width: Dimension::max_content(), height: auto() },
+        max_size: Size { width: length(100.0), height: auto() },
+        ..grid("none", "subgrid")
+    };
+    let subgrid = tree.new_with_children(style, &[item]).unwrap();
+    let root = tree.new_with_children(grid("none", "none"), &[subgrid]).unwrap();
+    layout(&mut tree, root);
+
+    assert_eq!(rect(&tree, subgrid), [0.0, 0.0, 100.0, 100.0]);
+}
