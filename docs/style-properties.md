@@ -37,8 +37,8 @@ N = Supported in spec but not implemented in Taffy
 | `flex_grow`              | Y    | -    | `f32`                                 | 4     | -      | The relative rate at which this item grows when it is expanding to fill space               |
 | `flex_shrink`            | Y    | -    | `f32`                                 | 4     | -      | The relative rate at which this item shrinks when it is contracting to fit into space       |
 | **CSS Grid (Container)** |      |      |                                       |       |        |                                                                                             |
-| `grid_template_columns`  | -    | Y    | `Vec<TrackSizingFunction>`            | 24    | 32 * N | The track sizing functions of the grid's explicit columns                                   |
-| `grid_template_rows`     | -    | Y    | `Vec<TrackSizingFunction>`            | 24    | 32 * N | The track sizing functions of the grid's explicit rows                                      |
+| `grid_template_columns`  | -    | Y    | `GridTemplate`                        | 24    | 32 * N | The track sizing functions of the grid's explicit columns                                   |
+| `grid_template_rows`     | -    | Y    | `GridTemplate`                        | 24    | 32 * N | The track sizing functions of the grid's explicit rows                                      |
 | `grid_template_areas`    | -    | 5    | -                                     | -     | -      | Defines named grid areas                                                                    |
 | `grid_auto_rows`         | -    | Y    | `Vec<NonRepeatedTrackSizingFunction>` | 24    | 20 * N | Track sizing functions for the grid's implicitly generated rows                             |
 | `grid_auto_columns`      | -    | Y    | `Vec<NonRepeatedTrackSizingFunction>` | 24    | 20 * N | Track sizing functions for the grid's implicitly generated columns                          |

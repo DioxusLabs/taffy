@@ -5,6 +5,12 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- Style types and CSS parsing for `subgrid`. Layout does not support subgrids yet, and treats `subgrid` as `none`.
+
+### Breaking changes
+
+- `Style::grid_template_rows` and `Style::grid_template_columns` are now a `GridTemplate` rather than a `Vec<GridTemplateComponent>`, so that they can represent `subgrid`. A `Vec` of tracks can be converted with `.into()`. This also changes how these fields are serialized with the `serde` feature.
+- `GridContainerStyle::grid_template_rows`, `grid_template_columns` and `grid_template_tracks` now return a `GenericGridTemplate` rather than an `Option`, and `GridContainerStyle` has a new `SubgridLineNames` associated type.
 
 ## 0.17.0
 
