@@ -1,4 +1,5 @@
 //! Alignment of tracks and final positioning of items
+use super::subgrid::SubgridContext;
 use super::types::GridTrack;
 use crate::compute::common::alignment::{
     apply_alignment_fallback, child_first_baseline, compute_alignment_offset, resolve_self_alignment_safety,
@@ -88,8 +89,8 @@ pub(super) fn align_tracks(
 
 /// Align and size a grid item into it's final position
 #[allow(clippy::too_many_arguments)]
-pub(super) fn align_and_position_item(
-    tree: &mut impl LayoutGridContainer,
+pub(super) fn align_and_position_item<Tree: LayoutGridContainer>(
+    tree: &mut Tree,
     node: NodeId,
     order: u32,
     grid_area: Rect<f32>,
@@ -103,6 +104,8 @@ pub(super) fn align_and_position_item(
     normal_as_start: InBothAbsAxis<bool>,
     baseline_shim: f32,
     direction: Direction,
+    // Set if the item is a subgrid, in which case it has already been sized along with its parent's tracks
+    subgrid: Option<SubgridContext<'_, Tree::CustomIdent>>,
     #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     bubbled_candidates: &mut OofCandidates,
@@ -115,7 +118,8 @@ pub(super) fn align_and_position_item(
     #[cfg(feature = "content_size")]
     let contain = style.contain();
     let scrollbar_width = style.scrollbar_width();
-    let aspect_ratio = style.aspect_ratio();
+    let subgrid_size = subgrid.as_ref().map(|subgrid| subgrid.size());
+    let aspect_ratio = if subgrid.is_some() { None } else { style.aspect_ratio() };
     let is_replaced = style.is_replaced();
     // Fall back to the container's justify-items/align-items if unset (`None`), and then resolve
     // writing-mode-relative self-start/self-end keywords against the item's own direction.
@@ -168,6 +172,10 @@ pub(super) fn align_and_position_item(
         .maybe_resolve(containing_block_size, |val, basis| tree.calc(val, basis))
         .maybe_apply_aspect_ratio(aspect_ratio)
         .maybe_add(box_sizing_adjustment);
+    let (inherent_size, min_size, max_size) = match subgrid_size {
+        Some(size) => (size.map(Some), Size::NONE, Size::NONE),
+        None => (inherent_size, min_size, max_size),
+    };
 
     // Resolve `normal` alignment (the default if alignment is set on neither the parent or the node itself)
     // Note: if the child has a preferred aspect ratio but neither width or height are set, then the width is stretched
@@ -376,19 +384,20 @@ pub(super) fn align_and_position_item(
         Size { width, height }
     };
 
-    let mut layout_output = tree.compute_child_layout(
-        node,
-        LayoutInput {
-            run_mode: RunMode::PerformLayout,
-            sizing_mode: SizingMode::InherentSize,
-            axis: RequestedAxis::Both,
-            known_dimensions: size,
-            known_dimensions_are_definite: Size { width: true, height: height_is_definite },
-            parent_size: containing_block_size,
-            available_space: grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
-            vertical_margins_are_collapsible: Line::FALSE,
-        },
-    );
+    let inputs = LayoutInput {
+        run_mode: RunMode::PerformLayout,
+        sizing_mode: SizingMode::InherentSize,
+        axis: RequestedAxis::Both,
+        known_dimensions: size,
+        known_dimensions_are_definite: Size { width: true, height: height_is_definite },
+        parent_size: containing_block_size,
+        available_space: grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
+        vertical_margins_are_collapsible: Line::FALSE,
+    };
+    let mut layout_output = match subgrid {
+        Some(subgrid) => tree.compute_subgrid_layout(node, inputs, subgrid),
+        None => tree.compute_child_layout(node, inputs),
+    };
 
     // Resolve final size
     let Size { width, height } = size.unwrap_or(layout_output.size).maybe_clamp(min_size, max_size);

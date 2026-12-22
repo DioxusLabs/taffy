@@ -32,7 +32,10 @@ use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{LayoutGridContainer, compute::compute_grid_layout};
+use crate::{
+    LayoutGridContainer,
+    compute::{SubgridContext, compute_grid_layout, compute_subgrid_layout},
+};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -560,8 +563,22 @@ where
 
     #[inline(always)]
     fn get_subgrid_container_style(&self, child_node_id: NodeId) -> Option<Self::GridContainerStyle<'_>> {
-        let style = &self.taffy.nodes[child_node_id.into()].style;
-        (style.display == Display::Grid).then_some(style)
+        let node = &self.taffy.nodes[child_node_id.into()];
+        // A childless node with a context is sized by the measure function
+        let is_leaf = node.has_context && self.child_count(child_node_id) == 0;
+        (node.style.display == Display::Grid && !is_leaf).then_some(&node.style)
+    }
+
+    fn compute_subgrid_layout(
+        &mut self,
+        node_id: NodeId,
+        _inputs: LayoutInput,
+        subgrid: SubgridContext<'_, Self::CustomIdent>,
+    ) -> LayoutOutput {
+        let mut output = compute_subgrid_layout(self, node_id, subgrid);
+        compute_oof_layout(self, node_id, &mut output);
+        self.taffy.nodes[node_id.into()].cache.clear_entries();
+        output
     }
 
     #[inline(always)]

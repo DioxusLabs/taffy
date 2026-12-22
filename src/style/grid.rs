@@ -184,7 +184,7 @@ pub enum GridTemplate<S: CheapCloneStr = DefaultCheapStr> {
     Tracks(Vec<GridTemplateComponent<S>>),
     /// `subgrid`, followed by an optional list of line names
     ///
-    /// Layout does not support subgrids yet, and treats this as `none`.
+    /// Treated as `none` if the node's parent isn't a grid, or if the node has layout or paint containment.
     // Boxed slice rather than `Vec` so that `GridTemplate` is no larger than a `Vec`
     Subgrid(Box<[GridLineNameComponent<S>]>),
 }
@@ -370,6 +370,14 @@ pub trait GridContainerStyle: CoreStyle {
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
         Style::<Self::CustomIdent>::DEFAULT.gap
+    }
+
+    /// How large should the gaps be in the subgridded axes of a subgrid? `None` means that the subgrid has the same
+    /// gaps as its parent, which is how CSS defines `gap: normal`.
+    ///
+    /// [`gap`](Self::gap) can't represent `normal`, so the default implementation treats a zero gap as `normal`.
+    fn subgrid_gap(&self) -> Size<Option<LengthPercentage>> {
+        self.gap().map(|gap| (gap != LengthPercentage::ZERO).then_some(gap))
     }
 
     // Alignment properties
