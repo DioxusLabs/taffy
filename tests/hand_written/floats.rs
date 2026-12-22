@@ -1,7 +1,7 @@
 #![cfg(feature = "float_layout")]
 use taffy::geometry::Point;
 use taffy::prelude::*;
-use taffy::style::{Clear, Direction, Float};
+use taffy::style::{Clear, Direction, Float, TextAlign};
 use taffy_test_helpers::new_test_tree;
 
 /// Regression test for <https://wpt.live/css/CSS2/floats-clear/floats-146.xht>
@@ -330,6 +330,62 @@ mod table_beside_float {
         let (location, size) = table_after_float(250.0, 50.0, Style::default());
         assert_eq!(location, Point { x: 250.0, y: 0.0 });
         assert_eq!(size.width, 50.0);
+    }
+}
+
+/// A float inside of a block has to be avoided where the block ends up, which is not at the left edge of its containing
+/// block when auto margins, an alignment property or RTL place it elsewhere.
+#[test]
+fn floats_nested_in_an_offset_block_are_avoided_at_its_final_position() {
+    /// Lays out a 100px wide block that contains a 40px wide float in a 200px wide container.
+    /// Returns the x position of the block, and the x position and width of a BFC root that follows it
+    fn layout(container: Style, block: Style, float: Float) -> (f32, f32, f32) {
+        let mut taffy = new_test_tree();
+        let floated = taffy
+            .new_leaf(Style {
+                display: Display::Block,
+                float,
+                size: Size { width: length(40.0), height: length(20.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let size = Size { width: length(100.0), height: auto() };
+        let block = taffy.new_with_children(Style { display: Display::Block, size, ..block }, &[floated]).unwrap();
+        let bfc_root = taffy
+            .new_leaf(Style {
+                display: Display::FlowRoot,
+                size: Size { width: auto(), height: length(10.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let size = Size { width: length(200.0), height: auto() };
+        let root =
+            taffy.new_with_children(Style { display: Display::Block, size, ..container }, &[block, bfc_root]).unwrap();
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+
+        let bfc_root = taffy.layout(bfc_root).unwrap();
+        assert_eq!(bfc_root.location.y, 0.0);
+        (taffy.layout(block).unwrap().location.x, bfc_root.location.x, bfc_root.size.width)
+    }
+
+    let default = Style::default;
+    let auto_margins = Style { margin: Rect { left: auto(), right: auto(), ..zero() }, ..default() };
+    let text_align_center = Style { text_align: TextAlign::LegacyCenter, ..default() };
+    let justify_center = Style { justify_self: Some(JustifySelf::CENTER), ..default() };
+    let justify_end = Style { justify_self: Some(JustifySelf::END), ..default() };
+    for (container, block, ltr_x, rtl_x) in [
+        (default(), default(), 0.0, 100.0),
+        (default(), auto_margins, 50.0, 50.0),
+        (text_align_center, default(), 50.0, 50.0),
+        (default(), justify_center, 50.0, 50.0),
+        (default(), justify_end, 100.0, 0.0),
+    ] {
+        for (direction, x) in [(Direction::Ltr, ltr_x), (Direction::Rtl, rtl_x)] {
+            let container = Style { direction, ..container.clone() };
+            let float_end = x + 40.0;
+            assert_eq!(layout(container.clone(), block.clone(), Float::Left), (x, float_end, 200.0 - float_end));
+            assert_eq!(layout(container, block.clone(), Float::Right), (x, 0.0, x + 60.0));
+        }
     }
 }
 
