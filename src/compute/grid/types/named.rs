@@ -661,8 +661,20 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
             }
         };
 
+        // So far this axis only has the lines of the subgrid's own `grid-template-areas`, which can extend past its end
+        let last_line = track_count as u32 + 1;
+        for area in self.areas.values_mut() {
+            if area.line(axis, GridAreaEnd::Start).is_some_and(|start| *start >= last_line) {
+                *area.line_mut(axis, GridAreaEnd::Start) = 0;
+                *area.line_mut(axis, GridAreaEnd::End) = 0;
+            } else {
+                let end_line = area.line_mut(axis, GridAreaEnd::End);
+                *end_line = (*end_line).min(last_line);
+            }
+        }
+
         if let GenericGridTemplate::Subgrid(own_names) = template {
-            for_each_subgrid_line_name(own_names, track_count as u32 + 1, |line, name: &S| {
+            for_each_subgrid_line_name(own_names, last_line, |line, name: &S| {
                 pairs.push((line, name.clone()));
                 upsert_line_name_map(lines, &mut self.areas, axis, name.clone(), line);
             });

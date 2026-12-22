@@ -110,7 +110,8 @@ pub(super) fn align_and_position_item<Tree: LayoutGridContainer>(
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     bubbled_candidates: &mut OofCandidates,
 ) -> (Rect<f32>, f32, f32, Option<f32>) {
-    let grid_area_size = Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top };
+    let grid_area_size = Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top }
+        .map(|size| f32_max(size, 0.0));
 
     let style = tree.get_grid_child_style(node);
 

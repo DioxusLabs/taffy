@@ -520,7 +520,9 @@ impl<S: CheapCloneStr> Nest<S> {
         let sizes: Vec<Option<f32>> = (0..=last)
             .map(|offset| {
                 if offset % 2 == 1 {
-                    parent_track(offset).map(|size| f32_max(size - inset_at(offset - 1) - inset_at(offset + 1), 0.0))
+                    // This can be negative, so that the lines after a track that is too small to contain its insets
+                    // are still aligned with the parent's lines
+                    parent_track(offset).map(|size| size - inset_at(offset - 1) - inset_at(offset + 1))
                 } else if offset == 0 || offset == last {
                     Some(0.0)
                 } else {
@@ -760,7 +762,9 @@ impl<S: CheapCloneStr> Nest<S> {
         let was_indefinite = constants.inner_node_size.get(axis).is_none();
         constants.outer_node_size.set(axis, Some(size));
         constants.inner_node_size.set(axis, content_box_size);
-        if was_indefinite && grid.tracks(axis).iter().any(|track| track.uses_percentage()) {
+        let was_clamped = size != grid.track_sum(axis) + inset;
+        if was_indefinite && (was_clamped || grid.tracks(axis).iter().any(|track| track.uses_percentage())) {
+            constants.available_grid_space.set(axis, AvailableSpace::Definite(f32_max(size - inset, 0.0)));
             self.size_tracks(tree, &mut grid, axis, &constants, constants.inner_node_size);
         }
         distribute_free_space(&mut grid, axis, &constants, content_box_size);
@@ -975,7 +979,8 @@ fn fixed_track_size(
 
 /// The size of the tracks spanned by an item, including the space distributed between them by content alignment
 fn spanned_base_size(tracks: &[GridTrack]) -> f32 {
-    tracks.iter().map(|track| track.base_size + track.content_alignment_adjustment).sum()
+    let size: f32 = tracks.iter().map(|track| track.base_size + track.content_alignment_adjustment).sum();
+    f32_max(size, 0.0)
 }
 
 /// Record the space that content alignment distributes between a grid's tracks, now that they have been sized
