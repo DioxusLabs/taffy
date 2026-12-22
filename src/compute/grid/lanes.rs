@@ -18,12 +18,13 @@ use super::{
 use crate::compute::common::alignment::child_first_baseline;
 #[cfg(feature = "content_size")]
 use crate::compute::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
+use crate::compute::oof::padding_box_area;
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Point, Rect, Size};
 use crate::style::{AlignSelf, GridLanesDirection, OriginZeroGridPlacement};
 use crate::sys::{DefaultCheapStr, String};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-    OofCandidates, OofPositioningArea, RunMode, SizingMode,
+    OofCandidates, RunMode, SizingMode,
 };
 use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
@@ -1962,10 +1963,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     // resolve the grid areas of out-of-flow boxes whose containing block is this container
     tree.set_detailed_grid_lanes_info(node, detailed_grid_lanes_info);
 
-    let absolute_position_area = container_border_box - padding_box_inset.sum_axes();
-    let absolute_position_offset = Point { x: padding_box_inset.left, y: padding_box_inset.top };
-    let oof_positioning_area =
-        Some(OofPositioningArea { size: absolute_position_area, offset: absolute_position_offset });
+    let oof_positioning_area = Some(padding_box_area(container_border_box, padding_box_inset, direction));
 
     #[cfg(feature = "content_size")]
     let scrollable_overflow_rect = {

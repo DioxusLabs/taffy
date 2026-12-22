@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod negative_available_space {
     use taffy::prelude::*;
-    use taffy::{AvailableSpace, LayoutInput, LayoutOutput, NodeId};
+    use taffy::{AvailableSpace, LayoutInput, LayoutOutput, NodeId, Overflow, Point, Position};
     use taffy_test_helpers::{TestNodeContext, new_test_tree, test_measure_function};
 
     /// Lays out a 20px wide container of the given display type with a single leaf whose
@@ -84,5 +84,78 @@ mod negative_available_space {
     #[test]
     fn grid_child_margins_exceed_container_width() {
         assert_floored_at_zero(Display::Grid, FlexDirection::Row);
+    }
+
+    /// Lays out an 8px scroll container whose 12px scrollbar gutters leave no room for a content box, and asserts that
+    /// its child is neither measured nor laid out against a negative size.
+    fn assert_scrollbar_larger_than_container(display: Display, child: Style) {
+        let mut taffy = new_test_tree();
+        let leaf = taffy.new_leaf_with_context(child.clone(), TestNodeContext::fixed(10.0, 10.0)).unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display,
+                    overflow: Point { x: Overflow::Scroll, y: Overflow::Scroll },
+                    scrollbar_width: 12.0,
+                    size: Size { width: length(8.0), height: length(8.0) },
+                    ..Default::default()
+                },
+                &[leaf],
+            )
+            .unwrap();
+
+        taffy
+            .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, node_id, context, style| {
+                let LayoutInput { known_dimensions, parent_size, available_space, .. } = inputs;
+                let available_space = available_space.map(|space| space.into_option());
+                for size in [known_dimensions, parent_size, available_space] {
+                    let is_negative = |value: Option<f32>| value.is_some_and(|v| v < 0.0);
+                    assert!(!is_negative(size.width) && !is_negative(size.height), "{display:?}: {inputs:?}");
+                }
+                test_measure_function(inputs, node_id, context, style)
+            })
+            .unwrap();
+
+        let Layout { size, padding, .. } = *taffy.layout(leaf).unwrap();
+        assert!(size.width >= 0.0 && size.height >= 0.0, "{display:?}: {size:?}");
+        assert!(padding.left >= 0.0 && padding.top >= 0.0, "{display:?}: {padding:?}");
+    }
+
+    #[test]
+    fn scrollbar_larger_than_container() {
+        let percent_sizes =
+            Style { padding: Rect { left: percent(0.5), top: percent(0.5), ..zero() }, ..Default::default() };
+        let max_size = Style { max_size: Size { width: percent(0.5), height: percent(0.5) }, ..Default::default() };
+        let absolute = Style { position: Position::Absolute, ..percent_sizes.clone() };
+        for display in [Display::Block, Display::Flex, Display::Grid] {
+            for child in [&percent_sizes, &max_size, &absolute] {
+                assert_scrollbar_larger_than_container(display, child.clone());
+            }
+        }
+    }
+
+    #[test]
+    fn block_stretch_height_with_margin_larger_than_container() {
+        let mut taffy = new_test_tree();
+        let child = taffy
+            .new_leaf(Style {
+                size: Size { width: auto(), height: Dimension::stretch() },
+                margin: Rect { bottom: length(30.0), ..zero() },
+                ..Default::default()
+            })
+            .unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Block,
+                    padding: Rect { bottom: length(1.0), ..zero() },
+                    size: Size { width: length(20.0), height: length(20.0) },
+                    ..Default::default()
+                },
+                &[child],
+            )
+            .unwrap();
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(taffy.layout(child).unwrap().size.height, 0.0);
     }
 }

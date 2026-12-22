@@ -26,6 +26,7 @@ use super::common::scrollable_overflow::{
     ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
 };
 use super::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
+use super::oof::padding_box_area;
 
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
@@ -525,8 +526,8 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     let mut candidates = OofCandidates::new();
     collect_oof_candidates(tree, node, &constants, &mut flex_lines, &mut candidates);
 
-    let absolute_position_area = constants.container_size - constants.padding_box_inset.sum_axes();
-    let absolute_position_offset = Point { x: constants.padding_box_inset.left, y: constants.padding_box_inset.top };
+    let oof_positioning_area =
+        padding_box_area(constants.container_size, constants.padding_box_inset, constants.layout_direction);
 
     debug_log!("hidden_layout");
     let len = tree.child_count(node);
@@ -589,8 +590,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         Baselines::from_first(first_vertical_baseline),
     );
     output.oof_candidates = candidates;
-    output.oof_positioning_area =
-        Some(OofPositioningArea { size: absolute_position_area, offset: absolute_position_offset });
+    output.oof_positioning_area = Some(oof_positioning_area);
     output
 }
 
@@ -737,7 +737,7 @@ fn compute_constants(
     };
 
     let node_outer_size = known_dimensions;
-    let node_inner_size = node_outer_size.maybe_sub(content_box_inset.sum_axes());
+    let node_inner_size = node_outer_size.maybe_sub(content_box_inset.sum_axes()).maybe_max(Size::ZERO);
     let known_main_size_is_definite = known_dimensions_are_definite.main(dir);
     let has_definite_main_size = known_main_size_is_definite && known_dimensions.main(dir).is_some();
     let known_cross_size_is_definite = known_dimensions_are_definite.cross(dir);

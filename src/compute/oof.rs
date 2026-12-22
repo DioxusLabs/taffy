@@ -25,6 +25,25 @@ use super::common::scrollable_overflow::{
 };
 use super::common::sizing_keyword::resolve_absolute_sizing_keywords;
 
+/// The padding box of a container, less its scrollbar gutters: the area that the insets of its out-of-flow boxes
+/// resolve within.
+///
+/// `padding_box_inset` is the container's border plus its scrollbar gutters. The gutters can be larger than the space
+/// between the borders, in which case the area is empty and stays at the inline start edge of the padding box.
+pub(crate) fn padding_box_area(
+    border_box_size: Size<f32>,
+    padding_box_inset: Rect<f32>,
+    direction: Direction,
+) -> OofPositioningArea {
+    let size = (border_box_size - padding_box_inset.sum_axes()).map(|size| f32_max(size, 0.0));
+    let x = match direction {
+        Direction::Ltr => padding_box_inset.left,
+        // The gutter is on the left, so the start edge is the one that does not move
+        Direction::Rtl => border_box_size.width - padding_box_inset.right - size.width,
+    };
+    OofPositioningArea { size, offset: Point { x, y: padding_box_inset.top } }
+}
+
 /// Resolve the final static offset of an out-of-flow box from its static position, given the
 /// box's final size and resolved margins.
 ///

@@ -2,12 +2,13 @@
 //! <https://www.w3.org/TR/css-grid-1>
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::{ScrollableOverflowContainer, finalize_scrollable_overflow};
+use super::oof::padding_box_area;
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{AlignContent, AlignItems, AvailableSpace, Contain, ContainingBlockClaims, Overflow};
 use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
-    OofCandidates, OofPositioningArea, RunMode, SizingMode,
+    OofCandidates, RunMode, SizingMode,
 };
 use crate::util::MaybeMath;
 use crate::util::debug::debug_log;
@@ -172,10 +173,10 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
     let available_grid_space = Size {
         width: constrained_available_space
             .width
-            .map_definite_value(|space| space - content_box_inset.horizontal_axis_sum()),
+            .map_definite_value(|space| f32_max(0.0, space - content_box_inset.horizontal_axis_sum())),
         height: constrained_available_space
             .height
-            .map_definite_value(|space| space - content_box_inset.vertical_axis_sum()),
+            .map_definite_value(|space| f32_max(0.0, space - content_box_inset.vertical_axis_sum())),
     };
 
     let outer_node_size =
@@ -183,11 +184,11 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
 
     // The track sizing algorithm operates on the grid container's content box, so the min/max sizes
     // (which are border-box sizes) need converting to content-box sizes before being passed to it
-    let inner_min_size = min_size.maybe_sub(content_box_inset.sum_axes());
-    let inner_max_size = max_size.maybe_sub(content_box_inset.sum_axes());
+    let inner_min_size = min_size.maybe_sub(content_box_inset.sum_axes()).maybe_max(Size::ZERO);
+    let inner_max_size = max_size.maybe_sub(content_box_inset.sum_axes()).maybe_max(Size::ZERO);
     let inner_node_size = Size {
-        width: outer_node_size.width.map(|space| space - content_box_inset.horizontal_axis_sum()),
-        height: outer_node_size.height.map(|space| space - content_box_inset.vertical_axis_sum()),
+        width: outer_node_size.width.map(|space| f32_max(0.0, space - content_box_inset.horizontal_axis_sum())),
+        height: outer_node_size.height.map(|space| f32_max(0.0, space - content_box_inset.vertical_axis_sum())),
     };
 
     GridContainerConstants {
@@ -870,8 +871,6 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     });
 
-    let absolute_position_area = container_border_box - padding_box_inset.sum_axes();
-    let absolute_position_offset = Point { x: padding_box_inset.left, y: padding_box_inset.top };
     // Store the detailed grid info before the out-of-flow positioning pass so that the pass can
     // resolve the grid areas of out-of-flow boxes whose containing block is this grid
     let areas =
@@ -894,8 +893,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         },
     );
 
-    let oof_positioning_area =
-        Some(OofPositioningArea { size: absolute_position_area, offset: absolute_position_offset });
+    let oof_positioning_area = Some(padding_box_area(container_border_box, padding_box_inset, direction));
 
     // If there are no in-flow items then return the container size and the overflow (no baseline)
     if items.is_empty() {
