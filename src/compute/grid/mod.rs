@@ -37,6 +37,7 @@ mod implicit_grid;
 #[cfg(feature = "grid_lanes")]
 mod lanes;
 mod placement;
+mod subgrid;
 mod track_sizing;
 mod types;
 mod util;
@@ -249,7 +250,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     }
 
-    let mut grid = place_grid(tree, node, style, &constants);
+    let mut grid = place_grid(tree, node, style, &constants, None);
     let container_border_box = size_grid(tree, &mut grid, &constants, inputs);
 
     // If only the container's size has been requested

@@ -1,6 +1,7 @@
 //! Contains PlacedGrid used to represent a grid whose items have been placed
 use super::{GridItem, GridLineNames, GridTrack, NamedLineResolver, TrackCounts};
 use crate::compute::grid::GridContainerConstants;
+use crate::compute::grid::subgrid::SubgridItem;
 use crate::compute::grid::track_sizing::track_sizing_algorithm;
 use crate::geometry::{AbstractAxis, Size};
 use crate::tree::LayoutPartialTreeExt;
@@ -27,6 +28,8 @@ pub(in super::super) struct PlacedGrid<S: CheapCloneStr> {
     pub row_line_names: GridLineNames<S>,
     /// Whether any item participates in baseline alignment
     pub has_baseline_aligned_item: bool,
+    /// The items that are subgrids of this grid
+    pub subgrids: Vec<SubgridItem>,
 }
 
 impl<S: CheapCloneStr> PlacedGrid<S> {

@@ -347,6 +347,18 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
 
+    /// Get the container styles of a grid item that may be a subgrid. Returning `None` means that it can't be one.
+    ///
+    /// Implementing this method opts in to subgrid support. It should return the same styles as
+    /// [`get_grid_container_style`](Self::get_grid_container_style) if the item is itself a CSS Grid container, and
+    /// `None` otherwise. Taffy checks whether the styles actually contain a `subgrid`.
+    ///
+    /// Implementing it means that Taffy will read the styles of, and measure, the descendants of nested subgrids while
+    /// laying out the outermost grid.
+    fn get_subgrid_container_style(&self, _child_node_id: NodeId) -> Option<Self::GridContainerStyle<'_>> {
+        None
+    }
+
     /// Set the node's detailed grid information
     ///
     /// Implementing this method is optional. Doing so allows you to access details about the the grid such as
