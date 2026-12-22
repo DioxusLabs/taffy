@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: the container's baseline is the highest baseline among the first item of each track
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: flex; align-items: baseline; width: 200px; height: 120px;">
+  <div style="display: grid-lanes; grid-template-columns: 40px 40px 40px;">
+    <div style="display: grid; padding-top: 30px;">
+      <div style="height: 10px;"></div>
+    </div>
+    <div style="display: grid; padding-top: 5px;">
+      <div style="height: 20px;"></div>
+    </div>
+    <div style="display: grid; padding-top: 15px;">
+      <div style="height: 20px;"></div>
+    </div>
+    <div style="display: grid;">
+      <div style="height: 10px;"></div>
+    </div>
+  </div>
+  <div style="width: 10px; height: 10px;"></div>
+</div>
+
+</body>
+</html>

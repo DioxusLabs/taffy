@@ -1,0 +1,13 @@
+<test name="grid_lanes_empty_no_phantom_track__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" width="max-content" fit-tolerance="0px" grid-auto-columns="80px">
+      <div display="none" box-sizing="content-box" direction="rtl" position="relative" width="40px" height="20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="0" height="0">
+      <node x="0" y="0" width="0" height="0"/>
+    </node>
+  </expectations>
+</test>

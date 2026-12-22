@@ -1,0 +1,13 @@
+<test name="grid_lanes_auto_placed_span_implicit_tracks__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" direction="ltr" position="absolute" width="max-content" fit-tolerance="0px" grid-template-columns="50px 50px" grid-auto-columns="30px">
+      <div direction="ltr" position="relative" height="20px" grid-column-start="span 4"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="160" height="20">
+      <node x="0" y="0" width="160" height="20"/>
+    </node>
+  </expectations>
+</test>

@@ -28,7 +28,7 @@ pub(in super::super) struct GridItem {
     pub node: NodeId,
 
     /// The index of the item in the children array
-    pub source_order: u16,
+    pub source_order: u32,
 
     /// The item's definite row-start and row-end, as resolved by the placement algorithm
     /// (in origin-zero coordinates). Set by the placement algorithm.
@@ -118,7 +118,7 @@ impl GridItem {
         style: S,
         parent_align_items: AlignItems,
         parent_justify_items: AlignItems,
-        source_order: u16,
+        source_order: u32,
     ) -> Self {
         const UNPLACED: Line<OriginZeroLine> = Line { start: OriginZeroLine(0), end: OriginZeroLine(0) };
         GridItem {
@@ -690,25 +690,29 @@ impl GridItem {
         })
     }
 
-    /// The minimum contribution of an item is the smallest outer size it can have.
-    /// Specifically:
-    ///   - If the item’s computed preferred size behaves as auto or depends on the size of its containing block in the relevant axis:
-    ///     Its minimum contribution is the outer size that would result from assuming the item’s used minimum size as its preferred size;
-    ///   - Else the item’s minimum contribution is its min-content contribution.
-    ///
-    /// Because the minimum contribution often depends on the size of the item’s content, it is considered a type of intrinsic size contribution.
-    /// See: https://www.w3.org/TR/css-grid-1/#min-size-auto
-    pub fn minimum_contribution(
+    /// Resolve the item's padding + border sums in both axes against the grid area
+    #[inline(always)]
+    pub fn padding_border_size(
+        &self,
+        tree: &mut impl LayoutPartialTree,
+        grid_area_size: Size<Option<f32>>,
+    ) -> Size<f32> {
+        let padding = self.padding.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
+        let border = self.border.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
+        (padding + border).sum_axes()
+    }
+
+    /// The part of the item's minimum contribution that does not depend on the tracks it spans: its preferred
+    /// size if definite, else its minimum size if definite, else zero for scroll containers.
+    /// `None` means the automatic minimum size applies.
+    #[inline(always)]
+    pub fn explicit_minimum_contribution(
         &mut self,
         tree: &mut impl LayoutPartialTree,
         axis: AbstractAxis,
-        axis_tracks: &[GridTrack],
         grid_area_size: Size<Option<f32>>,
-        inner_node_size: Size<Option<f32>>,
-    ) -> f32 {
-        let padding = self.padding.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
-        let border = self.border.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
-        let padding_border_size = (padding + border).sum_axes();
+        padding_border_size: Size<f32>,
+    ) -> Option<f32> {
         let box_sizing_adjustment =
             if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
         self.size
@@ -748,58 +752,76 @@ impl GridItem {
                     .get(axis)
             })
             .or_else(|| self.overflow.get(axis).maybe_into_automatic_min_size())
-            .unwrap_or_else(|| {
-                // Automatic minimum size. See https://www.w3.org/TR/css-grid-1/#min-size-auto
+    }
 
-                // To provide a more reasonable default minimum size for grid items, the used value of its automatic minimum size
-                // in a given axis is the content-based minimum size if all of the following are true:
-                let item_axis_tracks = &axis_tracks[self.track_range_excluding_lines(axis)];
+    /// The minimum contribution of an item is the smallest outer size it can have.
+    /// Specifically:
+    ///   - If the item’s computed preferred size behaves as auto or depends on the size of its containing block in the relevant axis:
+    ///     Its minimum contribution is the outer size that would result from assuming the item’s used minimum size as its preferred size;
+    ///   - Else the item’s minimum contribution is its min-content contribution.
+    ///
+    /// Because the minimum contribution often depends on the size of the item’s content, it is considered a type of intrinsic size contribution.
+    /// See: https://www.w3.org/TR/css-grid-1/#min-size-auto
+    pub fn minimum_contribution(
+        &mut self,
+        tree: &mut impl LayoutPartialTree,
+        axis: AbstractAxis,
+        axis_tracks: &[GridTrack],
+        grid_area_size: Size<Option<f32>>,
+        inner_node_size: Size<Option<f32>>,
+    ) -> f32 {
+        let padding_border_size = self.padding_border_size(tree, grid_area_size);
+        self.explicit_minimum_contribution(tree, axis, grid_area_size, padding_border_size).unwrap_or_else(|| {
+            // Automatic minimum size. See https://www.w3.org/TR/css-grid-1/#min-size-auto
 
-                // it is not a scroll container (handled above)
+            // To provide a more reasonable default minimum size for grid items, the used value of its automatic minimum size
+            // in a given axis is the content-based minimum size if all of the following are true:
+            let item_axis_tracks = &axis_tracks[self.track_range_excluding_lines(axis)];
 
-                // it spans at least one track in that axis whose min track sizing function is auto
-                let spans_auto_min_track = item_axis_tracks
-                    .iter()
-                    .any(|track| track.min_track_sizing_function.behaves_as_auto(inner_node_size.get(axis)));
+            // it is not a scroll container (handled above)
 
-                // if it spans more than one track in that axis, none of those tracks are flexible
-                let only_span_one_track = item_axis_tracks.len() == 1;
-                let use_content_based_minimum = spans_auto_min_track
-                    && (only_span_one_track
-                        || !item_axis_tracks.iter().any(|track| track.max_track_sizing_function.is_fr()));
+            // it spans at least one track in that axis whose min track sizing function is auto
+            let spans_auto_min_track = item_axis_tracks
+                .iter()
+                .any(|track| track.min_track_sizing_function.behaves_as_auto(inner_node_size.get(axis)));
 
-                // Otherwise, the automatic minimum size is zero, as usual.
-                if use_content_based_minimum {
-                    let mut minimum_contribution =
-                        self.min_content_contribution_cached(axis, tree, grid_area_size, grid_area_size);
+            // if it spans more than one track in that axis, none of those tracks are flexible
+            let only_span_one_track = item_axis_tracks.len() == 1;
+            let use_content_based_minimum = spans_auto_min_track
+                && (only_span_one_track
+                    || !item_axis_tracks.iter().any(|track| track.max_track_sizing_function.is_fr()));
 
-                    // If the item is a compressible replaced element, and has a definite preferred size or maximum size in the
-                    // relevant axis, the size suggestion is capped by those sizes; for this purpose, any indefinite percentages
-                    // in these sizes are resolved against zero (and considered definite).
-                    if self.is_compressible_replaced {
-                        let size = self.size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));
-                        let max_size =
-                            self.max_size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));
-                        minimum_contribution = minimum_contribution.maybe_min(size).maybe_min(max_size);
-                    }
+            // Otherwise, the automatic minimum size is zero, as usual.
+            if use_content_based_minimum {
+                let mut minimum_contribution =
+                    self.min_content_contribution_cached(axis, tree, grid_area_size, grid_area_size);
 
-                    // The content-based minimum size is additionally clamped by the sum of any fixed max track sizing
-                    // functions of the tracks the item spans. Note that this clamp does not apply to explicitly specified
-                    // preferred or minimum sizes, and that the argument to fit-content() does not clamp the content-based
-                    // minimum size in the same way as a fixed max track sizing function. The clamp is a stretch fit of
-                    // the item's margin box (including its baseline shim) into the limit, so it does not shrink the
-                    // item below its padding + border.
-                    let limit =
-                        self.spanned_fixed_track_limit(axis, axis_tracks, inner_node_size.get(axis), &|val, basis| {
-                            tree.resolve_calc_value(val, basis)
-                        });
-                    let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
-                    minimum_contribution
-                        .maybe_min(limit.map(|limit| f32_max(limit - margins.get(axis), padding_border_size.get(axis))))
-                } else {
-                    0.0
+                // If the item is a compressible replaced element, and has a definite preferred size or maximum size in the
+                // relevant axis, the size suggestion is capped by those sizes; for this purpose, any indefinite percentages
+                // in these sizes are resolved against zero (and considered definite).
+                if self.is_compressible_replaced {
+                    let size = self.size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));
+                    let max_size = self.max_size.get(axis).maybe_resolve(Some(0.0), |val, basis| tree.calc(val, basis));
+                    minimum_contribution = minimum_contribution.maybe_min(size).maybe_min(max_size);
                 }
-            })
+
+                // The content-based minimum size is additionally clamped by the sum of any fixed max track sizing
+                // functions of the tracks the item spans. Note that this clamp does not apply to explicitly specified
+                // preferred or minimum sizes, and that the argument to fit-content() does not clamp the content-based
+                // minimum size in the same way as a fixed max track sizing function. The clamp is a stretch fit of
+                // the item's margin box (including its baseline shim) into the limit, so it does not shrink the
+                // item below its padding + border.
+                let limit =
+                    self.spanned_fixed_track_limit(axis, axis_tracks, inner_node_size.get(axis), &|val, basis| {
+                        tree.resolve_calc_value(val, basis)
+                    });
+                let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
+                minimum_contribution
+                    .maybe_min(limit.map(|limit| f32_max(limit - margins.get(axis), padding_border_size.get(axis))))
+            } else {
+                0.0
+            }
+        })
     }
 
     /// Retrieve the item's minimum contribution from the cache or compute it using the provided parameters

@@ -222,6 +222,20 @@ pub trait GridContainerStyle: CoreStyle {
         Style::<Self::CustomIdent>::DEFAULT.grid_auto_flow
     }
 
+    /// Which axis of a grid lanes container has tracks (the other axis is the stacking axis)
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn grid_lanes_direction(&self) -> GridLanesDirection {
+        Style::<Self::CustomIdent>::DEFAULT.grid_lanes_direction
+    }
+
+    /// The tie threshold for grid lanes auto-placement
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn fit_tolerance(&self) -> FitTolerance {
+        Style::<Self::CustomIdent>::DEFAULT.fit_tolerance
+    }
+
     /// How large should the gaps between items in a grid or flex container be?
     #[inline(always)]
     fn gap(&self) -> Size<LengthPercentage> {
@@ -335,35 +349,27 @@ pub enum GridAutoFlow {
 #[cfg(feature = "parse")]
 impl FromCss for GridAutoFlow {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
-        let mut axis: Option<&'static str> = None;
+        let mut axis = None;
         let mut dense = false;
 
         for _ in 0..2 {
-            if let Ok(ident) = parser.try_parse(|parser| parser.expect_ident_cloned()) {
-                match &*ident {
-                    "row" => {
-                        axis = Some("row");
-                    }
-                    "column" => {
-                        axis = Some("column");
-                    }
-                    "dense" => dense = true,
-                    _ => {
-                        return Err(CssParseError::unexpected_token());
-                    }
-                }
-            } else {
+            let Ok(ident) = parser.try_parse(|parser| parser.expect_ident_cloned()) else {
                 break;
+            };
+            cssparser::match_ignore_ascii_case! { &*ident,
+                "row" if axis.is_none() => axis = Some(AbsoluteAxis::Horizontal),
+                "column" if axis.is_none() => axis = Some(AbsoluteAxis::Vertical),
+                "dense" if !dense => dense = true,
+                _ => return Err(CssParseError::unexpected_token()),
             }
         }
 
         match (axis, dense) {
-            (Some("row"), false) => Ok(Self::Row),
-            (Some("row") | None, true) => Ok(Self::RowDense),
-            (Some("column"), false) => Ok(Self::Column),
-            (Some("column"), true) => Ok(Self::ColumnDense),
+            (Some(AbsoluteAxis::Horizontal), false) => Ok(Self::Row),
+            (Some(AbsoluteAxis::Horizontal) | None, true) => Ok(Self::RowDense),
+            (Some(AbsoluteAxis::Vertical), false) => Ok(Self::Column),
+            (Some(AbsoluteAxis::Vertical), true) => Ok(Self::ColumnDense),
             (None, false) => Err(parser.new_error_for_next_token()),
-            _ => unreachable!(),
         }
     }
 }
@@ -389,6 +395,143 @@ impl GridAutoFlow {
         }
     }
 }
+
+/// Controls which axis of a grid lanes container has grid tracks. Items are stacked along the other
+/// ("stacking") axis.
+///
+/// Defaults to [`GridLanesDirection::Normal`]
+///
+/// Tentative name and values: <https://github.com/w3c/csswg-drafts/issues/12803>
+#[cfg(feature = "grid_lanes")]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum GridLanesDirection {
+    /// Row tracks if `grid-template-columns` is `none` and `grid-template-rows` is not, else column tracks
+    ///
+    /// <https://drafts.csswg.org/css-grid-3/#grid-lanes-orientation>
+    #[default]
+    Normal,
+    /// Row tracks (from `grid-template-rows`); items stack along the inline axis
+    Row,
+    /// Column tracks (from `grid-template-columns`); items stack along the block axis
+    Column,
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+crate::util::parse::impl_parse_for_keyword_enum!(GridLanesDirection,
+    "normal" => Normal,
+    "row" => Row,
+    "column" => Column,
+);
+
+/// The tie threshold for grid lanes auto-placement (`fit-tolerance`).
+///
+/// Tracks whose running position is within this threshold of the shortest track are considered tied,
+/// so the placement cursor picks the first qualifying track at or after the cursor instead of
+/// backtracking for tiny differences.
+///
+/// CSS `normal` (`1em`) must be resolved by the style source since Taffy has no font size;
+/// `infinite` is represented by [`FitTolerance::INFINITE`].
+///
+/// Spec: <https://drafts.csswg.org/css-grid-3/#fit-tolerance>
+#[cfg(feature = "grid_lanes")]
+#[repr(transparent)]
+#[derive(Copy, Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct FitTolerance(pub LengthPercentage);
+
+#[cfg(feature = "grid_lanes")]
+impl FitTolerance {
+    /// Zero tie threshold (only exact ties are considered equal)
+    pub const ZERO: Self = Self(LengthPercentage::ZERO);
+
+    /// Infinite tie threshold (`fit-tolerance: infinite`), placing items strictly in cursor order
+    pub const INFINITE: Self = Self(LengthPercentage::length(f32::INFINITY));
+
+    /// An absolute length tie threshold
+    #[inline(always)]
+    pub const fn length(val: f32) -> Self {
+        Self(LengthPercentage::length(val))
+    }
+
+    /// A percentage tie threshold relative to the grid-axis content box (in `[0.0, 1.0]`)
+    #[inline(always)]
+    pub const fn percent(val: f32) -> Self {
+        Self(LengthPercentage::percent(val))
+    }
+
+    /// A `calc()` tie threshold
+    #[inline(always)]
+    #[cfg(feature = "calc")]
+    pub fn calc(handle: CalcHandle) -> Self {
+        Self(LengthPercentage::calc(handle))
+    }
+
+    /// Returns the underlying [`LengthPercentage`]
+    #[inline(always)]
+    pub const fn into_length_percentage(self) -> LengthPercentage {
+        self.0
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl Default for FitTolerance {
+    #[inline(always)]
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl TaffyZero for FitTolerance {
+    const ZERO: Self = Self::ZERO;
+}
+
+#[cfg(feature = "grid_lanes")]
+impl FromLength for FitTolerance {
+    #[inline(always)]
+    fn from_length<Input: Into<f64> + Copy>(value: Input) -> Self {
+        Self(LengthPercentage::from_length(value))
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl FromPercent for FitTolerance {
+    #[inline(always)]
+    fn from_percent<Input: Into<f64> + Copy>(value: Input) -> Self {
+        Self(LengthPercentage::from_percent(value))
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl From<LengthPercentage> for FitTolerance {
+    #[inline(always)]
+    fn from(value: LengthPercentage) -> Self {
+        Self(value)
+    }
+}
+
+#[cfg(feature = "grid_lanes")]
+impl From<FitTolerance> for LengthPercentage {
+    #[inline(always)]
+    fn from(value: FitTolerance) -> Self {
+        value.0
+    }
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+impl FromCss for FitTolerance {
+    fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
+        if parser.try_parse(|p| p.expect_ident_matching("infinite")).is_ok() {
+            return Ok(Self::INFINITE);
+        }
+        LengthPercentage::from_css(parser).map(Self)
+    }
+}
+
+#[cfg(all(feature = "grid_lanes", feature = "parse"))]
+from_str_from_css!(FitTolerance);
 
 /// A grid line placement specification which is generic over the coordinate system that it uses to define
 /// grid line positions.
@@ -483,25 +626,26 @@ impl<S: CheapCloneStr> FromCss for GridPlacement<S> {
         while !parser.is_exhausted() {
             let token = parser.next()?.clone();
             match &token {
-                Token::Ident(s) => match s.as_ref() {
+                Token::Ident(s) => cssparser::match_ignore_ascii_case! { s.as_ref(),
                     "auto" => {
                         if span || number.is_some() || ident.is_some() {
                             return Err(CssParseError::unexpected_token());
                         }
                         parser.expect_exhausted()?;
                         return Ok(Self::Auto);
-                    }
+                    },
                     "span" => {
-                        if span {
+                        // The number and name form one group. `span` may precede or follow it.
+                        if span || ((number.is_some() || ident.is_some()) && !parser.is_exhausted()) {
                             return Err(CssParseError::unexpected_token());
                         }
                         span = true;
-                    }
-                    other => {
+                    },
+                    _ => {
                         if ident.is_some() {
                             return Err(CssParseError::unexpected_token());
                         }
-                        ident = Some(S::from(other));
+                        ident = Some(S::from(s.as_ref()));
                     }
                 },
                 Token::Number { int_value: Some(value), .. } if *value != 0 => {
@@ -515,7 +659,7 @@ impl<S: CheapCloneStr> FromCss for GridPlacement<S> {
         }
 
         match (span, number, ident) {
-            (true, None, None) => Ok(Self::Span(0)),
+            (true, None, None) | (true, Some(..=-1), _) => Err(CssParseError::unexpected_token()),
             (true, Some(number), None) => Ok(Self::Span(saturating_u16(number))),
             (true, None, Some(ident)) => Ok(Self::NamedSpan(ident, 0)),
             (true, Some(number), Some(ident)) => Ok(Self::NamedSpan(ident, saturating_u16(number))),
@@ -793,9 +937,9 @@ impl FromCss for MaxTrackSizingFunction {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let token = parser.next()?.clone();
         match token {
-            Token::Percentage { unit_value, .. } => Ok(Self::percent(unit_value)),
-            Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::length(value)),
-            Token::Dimension { unit, value, .. } if unit == "fr" && value.is_sign_positive() => Ok(Self::fr(value)),
+            Token::Percentage { unit_value, .. } if unit_value >= 0.0 => Ok(Self::percent(unit_value)),
+            Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => Ok(Self::length(value)),
+            Token::Dimension { unit, value, .. } if unit == "fr" && value >= 0.0 => Ok(Self::fr(value)),
             Token::Ident(ref ident) => match ident.as_ref() {
                 "auto" => Ok(Self::auto()),
                 "min-content" => Ok(Self::min_content()),
@@ -805,8 +949,12 @@ impl FromCss for MaxTrackSizingFunction {
             Token::Function(ref name) if name.as_ref() == "fit-content" => parser.parse_nested_block(|parser| {
                 let token = parser.next()?.clone();
                 match token {
-                    Token::Percentage { unit_value, .. } => Ok(Self::fit_content_percent(unit_value)),
-                    Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::fit_content_px(value)),
+                    Token::Percentage { unit_value, .. } if unit_value >= 0.0 => {
+                        Ok(Self::fit_content_percent(unit_value))
+                    }
+                    Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => {
+                        Ok(Self::fit_content_px(value))
+                    }
                     _ => Err(CssParseError::unexpected_token())?,
                 }
             }),
@@ -1239,8 +1387,8 @@ impl FromCss for MinTrackSizingFunction {
     fn from_css<'i>(parser: &mut Parser<'i>) -> CssParseResult<'i, Self> {
         let token = parser.next()?.clone();
         match token {
-            Token::Percentage { unit_value, .. } => Ok(Self::percent(unit_value)),
-            Token::Dimension { unit, value, .. } if unit == "px" => Ok(Self::length(value)),
+            Token::Percentage { unit_value, .. } if unit_value >= 0.0 => Ok(Self::percent(unit_value)),
+            Token::Dimension { unit, value, .. } if unit == "px" && value >= 0.0 => Ok(Self::length(value)),
             Token::Ident(ref ident) => match ident.as_ref() {
                 "auto" => Ok(Self::auto()),
                 "min-content" => Ok(Self::min_content()),
@@ -1861,6 +2009,24 @@ mod tests {
     use crate::sys::DefaultCheapStr;
 
     #[test]
+    fn grid_auto_flow_parser() {
+        for (value, expected) in [
+            ("row", GridAutoFlow::Row),
+            ("column", GridAutoFlow::Column),
+            ("dense", GridAutoFlow::RowDense),
+            ("row DENSE", GridAutoFlow::RowDense),
+            ("DeNsE COLUMN", GridAutoFlow::ColumnDense),
+            ("column dense", GridAutoFlow::ColumnDense),
+        ] {
+            assert_eq!(value.parse::<GridAutoFlow>().unwrap(), expected);
+        }
+
+        for value in ["row column", "column row", "row row", "column column", "dense dense", "row dense dense"] {
+            assert!(value.parse::<GridAutoFlow>().is_err(), "{value}");
+        }
+    }
+
+    #[test]
     fn grid_placement_parser_saturates_numeric_values() {
         assert_eq!(
             "32768".parse::<GridPlacement<DefaultCheapStr>>().unwrap(),
@@ -1877,6 +2043,23 @@ mod tests {
 
         let named_span = "span 65536 line".parse::<GridPlacement<DefaultCheapStr>>().unwrap();
         assert!(matches!(named_span, GridPlacement::NamedSpan(_, u16::MAX)));
+    }
+
+    #[test]
+    fn grid_placement_span_grammar() {
+        type Placement = GridPlacement<DefaultCheapStr>;
+
+        for value in ["span", "span -1", "-2 span", "span 0", "span -1 Label", "Label span 2", "2 span Label"] {
+            assert!(value.parse::<Placement>().is_err(), "{value}");
+        }
+
+        assert_eq!("AUTO".parse::<Placement>().unwrap(), Placement::Auto);
+        assert_eq!("-2".parse::<Placement>().unwrap(), Placement::Line(GridLine::from(-2)));
+        assert_eq!("2 SpAn".parse::<Placement>().unwrap(), Placement::Span(2));
+        assert_eq!("span Label".parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 0));
+        for value in ["SPAN Label 2", "2 Label span"] {
+            assert_eq!(value.parse::<Placement>().unwrap(), Placement::NamedSpan("Label".into(), 2));
+        }
     }
 
     #[test]
@@ -1898,6 +2081,38 @@ mod tests {
             line_names: Vec::new(),
         };
         assert_eq!((&repetition).track_count(), u16::MAX);
+    }
+
+    #[test]
+    fn track_sizes_must_be_non_negative() {
+        for value in [
+            "-10px",
+            "-1%",
+            "-1fr",
+            "minmax(-10px, auto)",
+            "minmax(-1%, auto)",
+            "minmax(auto, -5%)",
+            "fit-content(-10px)",
+            "fit-content(-5%)",
+        ] {
+            assert!(value.parse::<TrackSizingFunction>().is_err(), "{value}");
+        }
+
+        for value in ["0px", "0%", "-0fr", "minmax(0px, 1fr)", "fit-content(0%)"] {
+            assert!(value.parse::<TrackSizingFunction>().is_ok(), "{value}");
+        }
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[test]
+    fn fit_tolerance_parser() {
+        assert_eq!("infinite".parse::<FitTolerance>().unwrap(), FitTolerance::INFINITE);
+        assert_eq!("INFINITE".parse::<FitTolerance>().unwrap(), FitTolerance::INFINITE);
+        assert_eq!("15px".parse::<FitTolerance>().unwrap(), FitTolerance::length(15.0));
+        assert_eq!("25%".parse::<FitTolerance>().unwrap(), FitTolerance::percent(0.25));
+        assert!("normal".parse::<FitTolerance>().is_err());
+        assert!("infinite 10px".parse::<FitTolerance>().is_err());
+        assert!("infinite".parse::<LengthPercentage>().is_err());
     }
 }
 

@@ -1,0 +1,19 @@
+<test name="grid_lanes_intrinsic_auto_repeat_multiple_tracks__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="rtl" position="absolute" width="400px" fit-tolerance="0px" grid-template-columns="repeat(auto-fill, min-content 40px max-content)">
+      <div display="flex" box-sizing="content-box" direction="rtl" position="relative" flex-wrap="wrap" height="20px">
+        <div box-sizing="content-box" direction="rtl" position="relative" width="50px" height="10px"/>
+        <div box-sizing="content-box" direction="rtl" position="relative" width="50px" height="10px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="400" height="20">
+      <node x="350" y="0" width="50" height="20">
+        <node x="0" y="0" width="50" height="10"/>
+        <node x="0" y="10" width="50" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

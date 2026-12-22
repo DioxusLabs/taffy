@@ -1,0 +1,17 @@
+<test name="float_bfc_negative_margin_ignores_zero_width_floats__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="block" box-sizing="content-box" direction="ltr" position="absolute" width="200px" padding-left="50px" padding-right="50px">
+      <div display="block" box-sizing="content-box" direction="ltr" position="relative" float="left" width="0px" height="50px"/>
+      <div display="block" box-sizing="content-box" direction="ltr" position="relative" float="right" clear="left" width="0px" height="150px"/>
+      <div display="flow-root" box-sizing="content-box" direction="ltr" position="relative" height="100px" margin-top="0px" margin-left="-50px" margin-bottom="0px" margin-right="-50px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="200">
+      <node x="50" y="0" width="0" height="50"/>
+      <node x="250" y="50" width="0" height="150"/>
+      <node x="0" y="0" width="300" height="100"/>
+    </node>
+  </expectations>
+</test>

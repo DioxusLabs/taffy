@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Grid Lanes: fixed tracks outside the repeat take up space
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid-lanes; fit-tolerance: 0px; width: 400px; grid-template-columns: 50px repeat(auto-fill, auto) repeat(2, 30px);">
+  <div style="width: 100px; height: 20px;"></div>
+</div>
+
+</body>
+</html>

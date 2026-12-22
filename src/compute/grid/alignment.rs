@@ -94,9 +94,13 @@ pub(super) fn align_and_position_item(
     order: u32,
     grid_area: Rect<f32>,
     // Percentage basis for the item's styles. Grid passes the grid area size; grid lanes (css-grid-3) items
-    // have the container's content box as their containing block in the stacking axis.
-    containing_block_size: Size<f32>,
+    // have the container's content box as their containing block in the stacking axis, which is `None` in
+    // the block axis of an auto-height container.
+    containing_block_size: Size<Option<f32>>,
     container_alignment_styles: InBothAbsAxis<AlignItems>,
+    // Axes where `normal` self-alignment behaves as `start` instead of `stretch` (the stacking axis of grid lanes,
+    // css-grid-3 §6.4).
+    normal_as_start: InBothAbsAxis<bool>,
     baseline_shim: f32,
     direction: Direction,
     #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
@@ -133,17 +137,15 @@ pub(super) fn align_and_position_item(
     let inset_horizontal = style
         .inset()
         .horizontal_components()
-        .map(|size| size.resolve_to_option(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+        .map(|size| size.maybe_resolve(containing_block_size.width, |val, basis| tree.calc(val, basis)));
     let inset_vertical = style
         .inset()
         .vertical_components()
-        .map(|size| size.resolve_to_option(containing_block_size.height, |val, basis| tree.calc(val, basis)));
-    let padding = style
-        .padding()
-        .map(|p| p.resolve_or_zero(Some(containing_block_size.width), |val, basis| tree.calc(val, basis)));
-    let border = style
-        .border()
-        .map(|p| p.resolve_or_zero(Some(containing_block_size.width), |val, basis| tree.calc(val, basis)));
+        .map(|size| size.maybe_resolve(containing_block_size.height, |val, basis| tree.calc(val, basis)));
+    let padding =
+        style.padding().map(|p| p.resolve_or_zero(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+    let border =
+        style.border().map(|p| p.resolve_or_zero(containing_block_size.width, |val, basis| tree.calc(val, basis)));
     let padding_border_size = (padding + border).sum_axes();
 
     let box_sizing_adjustment =
@@ -175,7 +177,11 @@ pub(super) fn align_and_position_item(
     let alignment_styles = InBothAbsAxis {
         horizontal: match justify_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.width.is_some() || size_style.width.is_sizing_keyword() || is_replaced {
+                if normal_as_start.horizontal
+                    || inherent_size.width.is_some()
+                    || size_style.width.is_sizing_keyword()
+                    || is_replaced
+                {
                     AlignSelf::START
                 } else {
                     AlignSelf::STRETCH
@@ -185,7 +191,8 @@ pub(super) fn align_and_position_item(
         },
         vertical: match align_self.keyword {
             AlignItemsKeyword::Normal => {
-                if inherent_size.height.is_some()
+                if normal_as_start.vertical
+                    || inherent_size.height.is_some()
                     || size_style.height.is_sizing_keyword()
                     || aspect_ratio.is_some()
                     || is_replaced
@@ -203,7 +210,7 @@ pub(super) fn align_and_position_item(
     // resolve against the WIDTH of the grid area.
     let margin = style
         .margin()
-        .map(|margin| margin.resolve_to_option(containing_block_size.width, |val, basis| tree.calc(val, basis)));
+        .map(|margin| margin.maybe_resolve(containing_block_size.width, |val, basis| tree.calc(val, basis)));
 
     drop(style);
 
@@ -219,7 +226,7 @@ pub(super) fn align_and_position_item(
         resolve_sizing_keyword(
             size_style.width,
             Some(grid_area_minus_item_margins_size.width),
-            Some(containing_block_size.width),
+            containing_block_size.width,
             |val, basis| tree.calc(val, basis),
         )
     });
@@ -227,7 +234,7 @@ pub(super) fn align_and_position_item(
         resolve_sizing_keyword(
             size_style.height,
             Some(grid_area_minus_item_margins_size.height),
-            Some(containing_block_size.height),
+            containing_block_size.height,
             |val, basis| tree.calc(val, basis),
         )
     });
@@ -241,7 +248,7 @@ pub(super) fn align_and_position_item(
             .measure_child_size_both(
                 node,
                 Size::NONE,
-                containing_block_size.map(Option::Some),
+                containing_block_size,
                 Size { width: *available_width, height: *available_height },
                 SizingMode::InherentSize,
                 Line::FALSE,
@@ -268,7 +275,7 @@ pub(super) fn align_and_position_item(
                     tree.measure_child_size(
                         node,
                         Size::NONE,
-                        containing_block_size.map(Option::Some),
+                        containing_block_size,
                         Size {
                             width: available_width,
                             height: AvailableSpace::Definite(grid_area_minus_item_margins_size.height),
@@ -318,7 +325,7 @@ pub(super) fn align_and_position_item(
                         tree.measure_child_size(
                             node,
                             Size { width, height: None },
-                            containing_block_size.map(Option::Some),
+                            containing_block_size,
                             Size {
                                 width: width
                                     .map(AvailableSpace::Definite)
@@ -359,7 +366,7 @@ pub(super) fn align_and_position_item(
         tree.measure_child_size_both(
             node,
             Size { width, height },
-            containing_block_size.map(Option::Some),
+            containing_block_size,
             grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
             SizingMode::InherentSize,
             Line::FALSE,
@@ -377,7 +384,7 @@ pub(super) fn align_and_position_item(
             axis: RequestedAxis::Both,
             known_dimensions: size,
             known_dimensions_are_definite: Size { width: true, height: height_is_definite },
-            parent_size: containing_block_size.map(Option::Some),
+            parent_size: containing_block_size,
             available_space: grid_area_minus_item_margins_size.map(AvailableSpace::Definite),
             vertical_margins_are_collapsible: Line::FALSE,
         },

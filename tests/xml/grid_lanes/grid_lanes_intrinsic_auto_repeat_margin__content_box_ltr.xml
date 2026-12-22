@@ -1,0 +1,13 @@
+<test name="grid_lanes_intrinsic_auto_repeat_margin__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid-lanes" box-sizing="content-box" direction="ltr" position="absolute" width="300px" fit-tolerance="0px" grid-template-columns="repeat(auto-fill, max-content)">
+      <div box-sizing="content-box" direction="ltr" position="relative" width="70px" height="20px" margin-top="0px" margin-left="5px" margin-bottom="0px" margin-right="5px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="300" height="20">
+      <node x="5" y="0" width="70" height="20"/>
+    </node>
+  </expectations>
+</test>

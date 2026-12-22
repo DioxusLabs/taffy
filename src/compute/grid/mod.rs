@@ -33,11 +33,15 @@ use types::{GridItem, GridTrackKind, TrackCounts};
 
 pub(crate) use types::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
 
+#[cfg(feature = "grid_lanes")]
+pub use lanes::{DetailedGridLanesInfo, DetailedGridLanesItemInfo, compute_grid_lanes_layout};
 pub use types::{GridLineNames, GridLineNamesIter};
 
 mod alignment;
 mod explicit_grid;
 mod implicit_grid;
+#[cfg(feature = "grid_lanes")]
+mod lanes;
 mod placement;
 mod track_sizing;
 mod types;
@@ -308,6 +312,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.width,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Horizontal,
+        None,
     );
     let (row_auto_repetition_count, grid_template_row_count) = compute_explicit_grid_size_in_axis(
         &style,
@@ -315,6 +320,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         auto_repeat_fit_strategy.height,
         |val, basis| tree.calc(val, basis),
         AbsoluteAxis::Vertical,
+        None,
     );
 
     // type CustomIdent<'a> = <<Tree as LayoutPartialTree>::CoreContainerStyle<'_> as CoreStyle>::CustomIdent;
@@ -355,7 +361,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             child_style,
             align_items,
             justify_items,
-            index as u16,
+            index as u32,
         ));
     }
 
@@ -745,8 +751,9 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             item.node,
             index as u32,
             grid_area,
-            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top },
+            Size { width: grid_area.right - grid_area.left, height: grid_area.bottom - grid_area.top }.map(Some),
             container_alignment_styles,
+            InBothAbsAxis { horizontal: false, vertical: false },
             item.baseline_shim,
             direction,
             #[cfg(feature = "content_size")]

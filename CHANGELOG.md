@@ -2,10 +2,57 @@
 
 ## Unreleased
 
+- Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
+- Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
+- Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+
+## 0.17.0
+
+### Support for Grid Lanes (#1270, #1272, #1274, #1275, #1276, #1474, #1487, #1488, #1490, #1491, #1493, #1502, #1504, #1505, #1506, #1508, #1511, #1512, #1513, #1514)
+
+Taffy now has initial support for [Grid Lanes layout](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes) (previously known as "Masonry" layout), behind the new `grid_lanes` feature. Enable it with `Display::GridLanes`, and choose the axis that has tracks with `Style::grid_lanes_direction`. The default, `GridLanesDirection::Normal`, picks the axis from the `grid-template-*` styles as the spec describes.
+
+Supported Grid Lanes features:
+
+- Auto placement with `Style::fit_tolerance`
+- `dense` packing,
+- `repeat(auto-fill | auto-fit)` with intrinsically sized tracks,
+- Stacking-axis alignment and content distribution,
+- First-baseline alignment
+- Absolutely positioned children.
+
+Detailed layout info is available as `DetailedLayoutInfo::GridLanes`.
+
+Not yet supported:
+
+- Subgrid (which is not supported in regular grids either)
+- Last-baseline alignment.
+- Flexible tracks in an auto-repeat
+- An intrinsic auto-repeat combined with intrinsic or flexible tracks outside of it.
+
+Places where Taffy deliberately differs from the spec or from Chrome are listed in [`docs/spec-deviations.md`](docs/spec-deviations.md).
+
+### Changed
+
+- `ResolveOrZero` now resolves `calc()` values against an indefinite basis as if the basis were zero, keeping their absolute part instead of collapsing them to 0 (#1455).
+
 ### Fixed
 
-- Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes.
-- Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions.
+- Flexbox: return the same container size when measuring as when performing full layout, including known cross sizes subject to constraints and fractional main sizes (#1446).
+- Flexbox: don't give a `flex-grow: 0` item a positive contribution to the container's max-content size, and clamp contributions by min/max main sizes (#1459).
+- Flexbox: don't clamp the stretched cross size by min/max sizes transferred through `aspect-ratio` (#1458).
+- Flexbox: measure wrapped stretch items against the definite cross space (#1454).
+- Flexbox: don't subtract the gap twice when flex factors sum to less than one (#1466).
+- Leaf layout: return the same aspect-ratio sizing in size-only and full layout, preserving independently definite dimensions (#1447).
+- Margin, padding and gap `calc()` values with percentages keep their absolute part when the percentage basis is indefinite (#1455).
+- Block/float: place content after the last float segment below all floats (#1484).
+- Block/float: check the laid-out width of tables and replaced boxes when fitting them beside floats (#1457).
+- Block/float: don't wrap floats early or overlap them when their containing block extends beyond its block formatting context (#1510).
+- Block/float: place a float with `clear` directly below the float it clears, rather than one float segment lower (#1492).
+- Block/float: place a block formatting context root with `clear` directly below the float it clears, rather than one float segment lower (#1494).
+- Block/float: make block-level replaced elements avoid floats, like tables and boxes that establish a block formatting context (#1495).
+- Block/float: don't make boxes avoid floats whose margin box has zero or negative width (#1496).
+- Block/float: don't let a negative margin on the side opposite a float widen a block formatting context root beside that float; it moves below the float if it no longer fits (#1497).
 
 ## 0.16.1
 

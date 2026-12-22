@@ -1,0 +1,21 @@
+<test name="float_bfc_negative_margin_opposite_float_stays_beside__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="block" box-sizing="content-box" direction="ltr" position="absolute" width="100px">
+      <div display="block" box-sizing="content-box" direction="ltr" position="relative" float="left" width="50px" height="30px"/>
+      <div display="flow-root" box-sizing="content-box" direction="ltr" position="relative" height="20px" margin-right="-20px"/>
+      <div display="block" box-sizing="content-box" direction="ltr" position="relative" height="30px"/>
+      <div display="block" box-sizing="content-box" direction="ltr" position="relative" float="right" width="50px" height="30px"/>
+      <div display="flow-root" box-sizing="content-box" direction="ltr" position="relative" height="20px" margin-left="-20px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="100" height="80">
+      <node x="0" y="0" width="50" height="30"/>
+      <node x="50" y="0" width="50" height="20"/>
+      <node x="0" y="20" width="100" height="30"/>
+      <node x="50" y="50" width="50" height="30"/>
+      <node x="0" y="50" width="50" height="20"/>
+    </node>
+  </expectations>
+</test>
