@@ -298,9 +298,29 @@ pub fn compute_flexbox_layout(
         _ => None,
     });
 
+    // Normalize the definiteness flags: they only apply to dimensions which were passed in as known
+    // by the parent. Dimensions resolved from the node's own style are always definite.
+    let known_dimensions_are_definite = inputs
+        .known_dimensions_are_definite
+        .zip_map(known_dimensions, |is_definite, known_dimension| is_definite || known_dimension.is_none());
+
     // The size of the container should be floored by the padding and border
-    let styled_based_known_dimensions =
+    let pre_ratio_known_dimensions =
         known_dimensions.or(min_max_definite_size.or(clamped_style_size).maybe_max(padding_border_sum));
+    let styled_based_known_dimensions = if inputs.sizing_mode == SizingMode::InherentSize {
+        let definite_base = pre_ratio_known_dimensions
+            .zip_map(known_dimensions_are_definite, |dim, is_definite| dim.filter(|_| is_definite));
+        let ratio_derived = definite_base
+            .maybe_sub(box_sizing_adjustment)
+            .maybe_max(Size::ZERO)
+            .maybe_apply_aspect_ratio(aspect_ratio)
+            .maybe_add(box_sizing_adjustment)
+            .maybe_clamp(min_size, max_size)
+            .maybe_max(padding_border_sum);
+        pre_ratio_known_dimensions.or(ratio_derived)
+    } else {
+        pre_ratio_known_dimensions
+    };
 
     // Skip layout when both dimensions are known, or when only the known width was requested.
     if run_mode == RunMode::ComputeSize
@@ -331,12 +351,6 @@ pub fn compute_flexbox_layout(
 
     debug_log!("FLEX:", dbg:style.flex_direction());
     drop(style);
-
-    // Normalize the definiteness flags: they only apply to dimensions which were passed in as known
-    // by the parent. Dimensions resolved from the node's own style are always definite.
-    let known_dimensions_are_definite = inputs
-        .known_dimensions_are_definite
-        .zip_map(known_dimensions, |is_definite, known_dimension| is_definite || known_dimension.is_none());
 
     let mut output = compute_preliminary(
         tree,
