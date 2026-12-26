@@ -1003,9 +1003,34 @@ fn determine_flex_base_size(
     for child in flex_items.iter_mut() {
         let child_style = tree.get_flexbox_child_style(child.node);
 
+        // Percentage flex basis values resolve against the container's inner main size, but only
+        // if that size is definite. A known main size which is derived from the container's own
+        // content is treated as indefinite here.
+        let percent_resolution_main_size =
+            if constants.known_main_size_is_definite { constants.node_inner_size.main(dir) } else { None };
+
         // Parent size for child sizing
         let cross_axis_parent_size = constants.node_inner_size.cross(dir);
-        let child_parent_size = Size::from_cross(dir, cross_axis_parent_size);
+        let mut child_parent_size = Size::from_cross(dir, cross_axis_parent_size);
+        if dir.is_row() && percent_resolution_main_size.is_some() {
+            let padding = child_style.padding();
+            let border = child_style.border();
+            let has_percentage_insets = [
+                padding.left,
+                padding.right,
+                padding.top,
+                padding.bottom,
+                border.left,
+                border.right,
+                border.top,
+                border.bottom,
+            ]
+            .into_iter()
+            .any(|side| side.into_raw().uses_percentage());
+            if has_percentage_insets {
+                child_parent_size.width = percent_resolution_main_size;
+            }
+        }
 
         // Available space for child sizing (excluding the child's margins)
         // Min/max sizes transferred through the aspect ratio are taken into account here
@@ -1059,11 +1084,6 @@ fn determine_flex_base_size(
         };
 
         let box_sizing_adjustment = child.box_sizing_adjustment(&child_style).main(dir);
-        // Percentage flex basis values resolve against the container's inner main size, but only
-        // if that size is definite. A known main size which is derived from the container's own
-        // content is treated as indefinite here.
-        let percent_resolution_main_size =
-            if constants.known_main_size_is_definite { constants.node_inner_size.main(dir) } else { None };
         let flex_basis_style = child_style.flex_basis();
         let flex_basis = flex_basis_style
             .maybe_resolve(percent_resolution_main_size, |val, basis| tree.calc(val, basis))
@@ -1211,10 +1231,9 @@ fn determine_flex_base_size(
 
         let padding_border_axes_sums = (child.padding + child.border).sum_axes().map(Some);
 
-        // Note that it is important that the `parent_size` parameter in the main axis is not set for this
-        // function call as it used for resolving percentages, and percentage size in an axis should not contribute
-        // to a min-content contribution in that same axis. However the `parent_size` and `available_space` *should*
-        // be set to their usual values in the cross axis so that wrapping content can wrap correctly.
+        // Measure the min-content contribution without imposing a main size. Pass a main-axis
+        // percentage basis only when a definite row width is needed to resolve percentage padding
+        // or border. Preserve cross-axis constraints for wrapping.
         //
         // See https://drafts.csswg.org/css-sizing-3/#min-percentage-contribution
         let style_min_main_size =
