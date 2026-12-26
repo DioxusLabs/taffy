@@ -114,14 +114,14 @@ mod inner {
         /// Construct a `CompactLengthInner` from a tag and numeric value
         #[inline(always)]
         pub(super) const fn from_val(val: f32, tag: usize) -> Self {
-            let tagged_ptr = (((val.to_bits() as usize) << 32) | tag) as *const ();
+            let tagged_ptr = core::ptr::without_provenance(((val.to_bits() as usize) << 32) | tag);
             Self { tagged_ptr }
         }
 
         /// Construct a `CompactLengthInner` from only a tag
         #[inline(always)]
         pub(super) const fn from_tag(tag: usize) -> Self {
-            let tagged_ptr = tag as *const ();
+            let tagged_ptr = core::ptr::without_provenance(tag);
             Self { tagged_ptr }
         }
 
@@ -129,13 +129,13 @@ mod inner {
         #[inline(always)]
         #[cfg(feature = "calc")]
         pub(super) fn calc_tag(self) -> usize {
-            (self.tagged_ptr as usize) & CALC_TAG_MASK
+            self.tagged_ptr.addr() & CALC_TAG_MASK
         }
 
         /// Get the general tag (low 8 bits)
         #[inline(always)]
         pub(super) fn tag(self) -> usize {
-            (self.tagged_ptr as usize) & TAG_MASK
+            self.tagged_ptr.addr() & TAG_MASK
         }
 
         /// Get the calc handle (with the tag bits cleared)
@@ -147,21 +147,21 @@ mod inner {
         /// Get the numeric value
         #[inline(always)]
         pub(super) fn value(self) -> f32 {
-            f32::from_bits((self.tagged_ptr as usize >> 32) as u32)
+            f32::from_bits((self.tagged_ptr.addr() >> 32) as u32)
         }
 
         /// Get the serialized value.
         #[inline(always)]
         #[cfg(feature = "serde")]
         pub(super) fn serialized(self) -> u64 {
-            (self.tagged_ptr as usize as u64).rotate_left(32)
+            (self.tagged_ptr.addr() as u64).rotate_left(32)
         }
 
         /// Derialized from a value.
         #[inline(always)]
         #[cfg(feature = "serde")]
         pub(super) fn from_serialized(value: u64) -> Self {
-            Self { tagged_ptr: value.rotate_right(32) as usize as *const () }
+            Self { tagged_ptr: core::ptr::without_provenance(value.rotate_right(32) as usize) }
         }
     }
 }
