@@ -1,0 +1,15 @@
+<test name="flex_grow_less_than_factor_one_inflexible_min_size__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div direction="ltr" position="absolute" width="200px" height="10px">
+      <div direction="ltr" position="relative" flex-basis="32px" min-width="50px"/>
+      <div direction="ltr" position="relative" flex-grow="0.25" flex-basis="32px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="10">
+      <node x="0" y="0" width="50" height="10"/>
+      <node x="50" y="0" width="62" height="10"/>
+    </node>
+  </expectations>
+</test>

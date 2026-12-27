@@ -13946,6 +13946,26 @@ mod flex {
     }
 
     #[test]
+    fn flex_grow_less_than_factor_one_inflexible_min_size__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_grow_less_than_factor_one_inflexible_min_size__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_grow_less_than_factor_one_inflexible_min_size__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_grow_less_than_factor_one_inflexible_min_size__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_grow_less_than_factor_one_inflexible_min_size__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_grow_less_than_factor_one_inflexible_min_size__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_grow_less_than_factor_one_inflexible_min_size__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_grow_less_than_factor_one_inflexible_min_size__content_box_rtl");
+    }
+
+    #[test]
     fn flex_grow_negative_margin_intrinsic_column__border_box_ltr() {
         crate::run_xml_test("flex", "flex_grow_negative_margin_intrinsic_column__border_box_ltr");
     }
@@ -15055,6 +15075,26 @@ mod flex {
     #[test]
     fn flex_shrink_flex_grow_row__content_box_rtl() {
         crate::run_xml_test("flex", "flex_shrink_flex_grow_row__content_box_rtl");
+    }
+
+    #[test]
+    fn flex_shrink_less_than_factor_one_inflexible_max_size__border_box_ltr() {
+        crate::run_xml_test("flex", "flex_shrink_less_than_factor_one_inflexible_max_size__border_box_ltr");
+    }
+
+    #[test]
+    fn flex_shrink_less_than_factor_one_inflexible_max_size__content_box_ltr() {
+        crate::run_xml_test("flex", "flex_shrink_less_than_factor_one_inflexible_max_size__content_box_ltr");
+    }
+
+    #[test]
+    fn flex_shrink_less_than_factor_one_inflexible_max_size__border_box_rtl() {
+        crate::run_xml_test("flex", "flex_shrink_less_than_factor_one_inflexible_max_size__border_box_rtl");
+    }
+
+    #[test]
+    fn flex_shrink_less_than_factor_one_inflexible_max_size__content_box_rtl() {
+        crate::run_xml_test("flex", "flex_shrink_less_than_factor_one_inflexible_max_size__content_box_rtl");
     }
 
     #[test]
