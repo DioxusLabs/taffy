@@ -1870,7 +1870,7 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         //    The space used by the items and the sums of the unfrozen items' flex factors
         //    (both needed for step b) are computed in the same pass.
 
-        let mut all_frozen = true;
+        let mut unfrozen_count: usize = 0;
         let mut items_space: f32 = 0.0;
         let mut sum_flex_grow: f32 = 0.0;
         let mut sum_flex_shrink: f32 = 0.0;
@@ -1878,13 +1878,13 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
             if child.frozen {
                 items_space += child.outer_target_size.main(constants.dir);
             } else {
-                all_frozen = false;
+                unfrozen_count += 1;
                 items_space += child.flex_basis + child.margin.main_axis_sum(constants.dir);
                 sum_flex_grow += child.flex_grow;
                 sum_flex_shrink += child.flex_shrink;
             }
         }
-        if all_frozen {
+        if unfrozen_count == 0 {
             break;
         }
 
@@ -1981,10 +1981,16 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         //    - Negative
         //        Freeze all the items with max violations.
 
+        // Violations that cancel each other out rarely add up to exactly zero in floating point, so anything
+        // within the rounding error of the sizes counts as zero. An item's share of the tolerance is small enough
+        // that a total violation outside of the tolerance always freezes at least one item.
+        let tolerance = 2.0 * f32::EPSILON * (used_space.abs() + free_space.abs());
+        let item_tolerance = tolerance / (2 * unfrozen_count) as f32;
+
         for child in line.items.iter_mut().filter(|child| !child.frozen) {
             match total_violation {
-                v if v > 0.0 => child.frozen = child.violation > 0.0,
-                v if v < 0.0 => child.frozen = child.violation < 0.0,
+                v if v > tolerance => child.frozen = child.violation > item_tolerance,
+                v if v < -tolerance => child.frozen = child.violation < -item_tolerance,
                 _ => child.frozen = true,
             }
         }
