@@ -284,3 +284,21 @@ fn max_width_of_row_subgrid() {
 
     assert_eq!(rect(&tree, subgrid), [0.0, 0.0, 100.0, 100.0]);
 }
+
+#[test]
+fn normal_gap_differs_from_zero() {
+    let layout_with_gap = |gap: Option<LengthPercentage>| {
+        let mut tree = new_test_tree();
+        let items = [tree.new_leaf(with_height(10.0)).unwrap(), tree.new_leaf(with_height(10.0)).unwrap()];
+        let style = Style { grid_column: span(2), gap: Size { width: gap, height: None }, ..grid("subgrid", "none") };
+        let subgrid = tree.new_with_children(style, &items).unwrap();
+        let root_style = Style { gap: length(20.0), ..grid("100px 100px", "none") };
+        let root = tree.new_with_children(root_style, &[subgrid]).unwrap();
+        layout(&mut tree, root);
+        rects(&tree, &items)
+    };
+
+    assert_eq!(layout_with_gap(None), [[0.0, 0.0, 100.0, 10.0], [120.0, 0.0, 100.0, 10.0]]);
+    assert_eq!(layout_with_gap(zero()), [[0.0, 0.0, 110.0, 10.0], [110.0, 0.0, 110.0, 10.0]]);
+    assert_eq!(layout_with_gap(length(4.0)), [[0.0, 0.0, 108.0, 10.0], [112.0, 0.0, 108.0, 10.0]]);
+}
