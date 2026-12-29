@@ -263,8 +263,8 @@ fn apply_taffy_style(node: &mut yg::Node, style: &tf::Style) {
     node.set_justify_content(content_into_justify(style.justify_content));
 
     // gap
-    node.set_column_gap(into_yg_units(style.gap.width));
-    node.set_row_gap(into_yg_units(style.gap.height));
+    node.set_column_gap(into_yg_units(style.gap.width.unwrap_or(taffy::style_helpers::zero())));
+    node.set_row_gap(into_yg_units(style.gap.height.unwrap_or(taffy::style_helpers::zero())));
 
     // flex
     node.set_flex_direction(match style.flex_direction {

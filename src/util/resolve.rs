@@ -140,6 +140,15 @@ impl ResolveOrZero<Option<f32>, f32> for Dimension {
     }
 }
 
+// Generic ResolveOrZero for Option
+impl<In, Out: TaffyZero, T: ResolveOrZero<In, Out>> ResolveOrZero<In, Out> for Option<T> {
+    /// Resolves `None` as zero
+    #[inline(always)]
+    fn resolve_or_zero(self, context: In, calc: impl Fn(CalcHandle, f32) -> f32) -> Out {
+        self.map_or(Out::ZERO, |value| value.resolve_or_zero(context, calc))
+    }
+}
+
 // Generic ResolveOrZero for Size
 impl<In, Out: TaffyZero, T: ResolveOrZero<In, Out>> ResolveOrZero<Size<In>, Size<Out>> for Size<T> {
     /// Converts any `parent`-relative values for size into an absolute size

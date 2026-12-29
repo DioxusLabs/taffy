@@ -431,8 +431,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
         let new_gap = style
             .gap()
             .main(constants.dir)
-            .maybe_resolve(inner_container_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(0.0);
+            .resolve_or_zero(Some(inner_container_size), |val, basis| tree.calc(val, basis));
         constants.gap.set_main(constants.dir, new_gap);
     }
 

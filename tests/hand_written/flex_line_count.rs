@@ -12,7 +12,7 @@ mod flex_line_count {
             flex_wrap,
             flex_line_count: 2,
             size: Size { width: Dimension::from_length(210.0), height: Dimension::from_length(100.0) },
-            gap: Size { width: LengthPercentage::from_length(10.0), height: LengthPercentage::ZERO },
+            gap: Size { width: length(10.0), height: zero() },
             align_items: AlignItems::START,
             align_content: AlignContent::START,
             ..Default::default()

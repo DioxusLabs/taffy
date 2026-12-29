@@ -6,6 +6,11 @@
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
 - Fix absolutely positioned children of a `TaffyTree` node being placed against a stale grid area after the node stops being a grid container.
+- `length()` and `percent()` work with `Option<T>` for any type they support, rather than only `Option<f32>`.
+
+### Breaking changes
+
+- `Style::gap`, `FlexboxContainerStyle::gap` and `GridContainerStyle::gap` are now a `Size<Option<LengthPercentage>>`, where `None` is the CSS value `normal`. Gaps written with `length()`, `percent()` or `zero()` don't need to change; other values need to be wrapped in `Some`.
 
 ## 0.17.0
 

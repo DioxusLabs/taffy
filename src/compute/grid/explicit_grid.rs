@@ -4,7 +4,7 @@ use super::types::{GridTrack, GridTrackKind, TrackCounts};
 use crate::geometry::AbsoluteAxis;
 use crate::style::CalcHandle;
 use crate::style::{LengthPercentage, RepetitionCount, TrackSizingFunction};
-use crate::style_helpers::TaffyAuto;
+use crate::style_helpers::{TaffyAuto, TaffyZero};
 use crate::util::MaybeMath;
 use crate::util::ResolveOrZero;
 use crate::util::sys::{Vec, ceil, floor};
@@ -250,12 +250,12 @@ pub(super) fn initialize_grid_tracks(
         AbsoluteAxis::Horizontal => {
             track_template = style.grid_template_columns();
             auto_tracks = style.grid_auto_columns();
-            gap = style.gap().width;
+            gap = style.gap().width.unwrap_or(LengthPercentage::ZERO);
         }
         AbsoluteAxis::Vertical => {
             track_template = style.grid_template_rows();
             auto_tracks = style.grid_auto_rows();
-            gap = style.gap().height;
+            gap = style.gap().height.unwrap_or(LengthPercentage::ZERO);
         }
     };
 

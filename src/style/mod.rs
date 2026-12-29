@@ -803,9 +803,11 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     #[cfg(any(feature = "flexbox", feature = "grid"))]
     pub justify_content: JustifyContent,
     /// How large should the gaps between items in a grid or flex container be?
+    ///
+    /// `None` is the CSS value `normal`, which is a gap of zero.
     #[cfg(any(feature = "flexbox", feature = "grid"))]
-    #[cfg_attr(feature = "serde", serde(default = "style_helpers::zero"))]
-    pub gap: Size<LengthPercentage>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub gap: Size<Option<LengthPercentage>>,
 
     // Block container properties
     /// How items elements should aligned in the inline axis
@@ -914,7 +916,7 @@ impl<S: CheapCloneStr> Style<S> {
         max_size: Size::auto(),
         aspect_ratio: None,
         #[cfg(any(feature = "flexbox", feature = "grid"))]
-        gap: Size::zero(),
+        gap: Size { width: None, height: None },
         // Alignment
         #[cfg(any(feature = "flexbox", feature = "grid"))]
         align_items: AlignItems::NORMAL,
@@ -1312,7 +1314,7 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.flex_line_count
     }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
+    fn gap(&self) -> Size<Option<LengthPercentage>> {
         self.gap
     }
     #[inline(always)]
@@ -1345,7 +1347,7 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
         (*self).flex_line_count()
     }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
+    fn gap(&self) -> Size<Option<LengthPercentage>> {
         (*self).gap()
     }
     #[inline(always)]
@@ -1464,7 +1466,7 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
         self.fit_tolerance
     }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
+    fn gap(&self) -> Size<Option<LengthPercentage>> {
         self.gap
     }
     #[inline(always)]
@@ -1596,7 +1598,7 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
         (*self).fit_tolerance()
     }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
+    fn gap(&self) -> Size<Option<LengthPercentage>> {
         (*self).gap()
     }
     #[inline(always)]
@@ -1708,7 +1710,7 @@ mod tests {
             margin: Rect::zero(),
             padding: Rect::zero(),
             border: Rect::zero(),
-            gap: Size::zero(),
+            gap: Size { width: None, height: None },
             #[cfg(feature = "block_layout")]
             text_align: Default::default(),
             #[cfg(feature = "flexbox")]
@@ -1817,6 +1819,7 @@ mod tests {
         assert_type_size::<LengthPercentageAuto>(8);
         assert_type_size::<Dimension>(8);
         assert_type_size::<Size<LengthPercentage>>(16);
+        assert_type_size::<Size<Option<LengthPercentage>>>(16);
         assert_type_size::<Size<LengthPercentageAuto>>(16);
         assert_type_size::<Size<Dimension>>(16);
         assert_type_size::<Rect<LengthPercentage>>(32);
