@@ -322,17 +322,10 @@ where
             debug_log!(display_mode);
             debug_log_node!(inputs);
 
-            // Detailed layout info is only written by the grid algorithms, so info recorded while the node was a
-            // grid container must be discarded here. Otherwise it would still be used to position the node's
-            // absolutely positioned children.
-            let is_grid = match display_mode {
-                #[cfg(feature = "grid")]
-                Display::Grid => has_children,
-                #[cfg(feature = "grid_lanes")]
-                Display::GridLanes => has_children,
-                _ => false,
-            };
-            if !is_grid {
+            // The grid algorithms record this again when they lay the node out. A node that is no longer laid out
+            // as a grid must not keep the grid from an earlier layout, as it would still be used to position the
+            // node's absolutely positioned children.
+            if inputs.run_mode == RunMode::PerformLayout {
                 tree.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::None;
             }
 

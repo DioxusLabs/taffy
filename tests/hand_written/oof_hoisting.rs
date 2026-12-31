@@ -582,5 +582,10 @@ mod oof_hoisting {
         tree.set_style(container, grid_style).unwrap();
         tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
         assert_eq!(tree.layout(abs).unwrap().location, Point { x: 103.0, y: 0.0 });
+
+        // A grid container without in-flow children is laid out as a leaf
+        tree.set_children(container, &[]).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert!(matches!(tree.detailed_layout_info(container), taffy::tree::DetailedLayoutInfo::None));
     }
 }
