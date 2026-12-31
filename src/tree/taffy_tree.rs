@@ -550,6 +550,8 @@ impl<NodeContext, MeasureFunction> LayoutGridContainer for TaffyView<'_, NodeCon
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
+    const SUPPORTS_SUBGRID: bool = true;
+
     type GridContainerStyle<'a>
         = &'a Style
     where
@@ -569,15 +571,7 @@ where
         &self.taffy.nodes[child_node_id.into()].style
     }
 
-    #[inline(always)]
-    fn get_subgrid_container_style(&self, child_node_id: NodeId) -> Option<Self::GridContainerStyle<'_>> {
-        let node = &self.taffy.nodes[child_node_id.into()];
-        // A childless node with a context is sized by the measure function
-        let is_leaf = node.has_context && self.child_count(child_node_id) == 0;
-        (node.style.display == Display::Grid && !is_leaf).then_some(&node.style)
-    }
-
-    fn compute_subgrid_layout(
+    fn compute_subgrid_child_layout(
         &mut self,
         node_id: NodeId,
         _inputs: LayoutInput,

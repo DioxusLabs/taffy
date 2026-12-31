@@ -53,6 +53,8 @@ use crate::style_helpers::TaffyAuto as _;
 use core::fmt::Debug;
 
 #[cfg(feature = "grid")]
+use crate::geometry::AbsoluteAxis;
+#[cfg(feature = "grid")]
 use crate::geometry::Line;
 #[cfg(feature = "serde")]
 use crate::style_helpers;
@@ -1662,6 +1664,14 @@ impl<S: CheapCloneStr> GridItemStyle for Style<S> {
     fn justify_self(&self) -> Option<AlignSelf> {
         self.justify_self
     }
+    #[inline(always)]
+    fn is_subgridded(&self, axis: AbsoluteAxis) -> bool {
+        let template = match axis {
+            AbsoluteAxis::Horizontal => &self.grid_template_columns,
+            AbsoluteAxis::Vertical => &self.grid_template_rows,
+        };
+        self.display == Display::Grid && matches!(template, GridTemplate::Subgrid(_))
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1681,6 +1691,10 @@ impl<T: GridItemStyle> GridItemStyle for &'_ T {
     #[inline(always)]
     fn justify_self(&self) -> Option<AlignSelf> {
         (*self).justify_self()
+    }
+    #[inline(always)]
+    fn is_subgridded(&self, axis: AbsoluteAxis) -> bool {
+        (*self).is_subgridded(axis)
     }
 }
 

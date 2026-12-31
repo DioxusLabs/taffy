@@ -459,6 +459,17 @@ pub trait GridItemStyle: CoreStyle {
             AbsoluteAxis::Vertical => self.grid_row(),
         }
     }
+
+    /// Whether the item is itself a CSS Grid container with a `subgrid` template in the given axis
+    ///
+    /// Should return `false` for items that can't be subgrids, such as replaced elements. Taffy checks
+    /// [`contain`](CoreStyle::contain) itself.
+    ///
+    /// Only called if the tree sets [`SUPPORTS_SUBGRID`](crate::LayoutGridContainer::SUPPORTS_SUBGRID).
+    #[inline(always)]
+    fn is_subgridded(&self, _axis: AbsoluteAxis) -> bool {
+        false
+    }
 }
 
 /// Controls whether grid items are placed row-wise or column-wise. And whether the sparse or dense packing algorithm is used.

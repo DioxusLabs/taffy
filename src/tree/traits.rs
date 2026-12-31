@@ -329,6 +329,14 @@ pub trait LayoutFlexboxContainer: LayoutPartialTree {
 #[cfg(feature = "grid")]
 /// Extends [`LayoutPartialTree`] with getters for the styles required for CSS Grid layout
 pub trait LayoutGridContainer: LayoutPartialTree {
+    /// Whether the tree supports subgrids. If it is `false` then `subgrid` is treated as `none`.
+    ///
+    /// Trees that set this to `true` must also implement
+    /// [`compute_subgrid_child_layout`](Self::compute_subgrid_child_layout). Taffy will read the styles of, and measure,
+    /// the descendants of nested subgrids while laying out the outermost grid, so the tree must be able to access more
+    /// than a node's direct children.
+    const SUPPORTS_SUBGRID: bool = false;
+
     /// The style type representing the CSS Grid container's styles
     type GridContainerStyle<'a>: GridContainerStyle<CustomIdent = Self::CustomIdent>
     where
@@ -347,35 +355,24 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
 
-    /// Get the container styles of a grid item that may be a subgrid. Returning `None` means that it can't be one.
-    ///
-    /// Implement this method and [`compute_subgrid_layout`](Self::compute_subgrid_layout) to support subgrids. It
-    /// should return the same styles as [`get_grid_container_style`](Self::get_grid_container_style) if the item is
-    /// itself a CSS Grid container, and `None` otherwise. Taffy checks whether the styles actually contain a
-    /// `subgrid`.
-    ///
-    /// If it is implemented then Taffy will read the styles of, and measure, the descendants of nested subgrids while
-    /// laying out the outermost grid.
-    fn get_subgrid_container_style(&self, _child_node_id: NodeId) -> Option<Self::GridContainerStyle<'_>> {
-        None
-    }
-
     /// Lay out a subgrid. Called instead of [`compute_child_layout`](LayoutPartialTree::compute_child_layout) for the
-    /// final layout of children for which [`get_subgrid_container_style`](Self::get_subgrid_container_style) returned
-    /// styles that contain a `subgrid`.
+    /// final layout of items for which [`GridItemStyle::is_subgridded`] returned
+    /// `true`.
     ///
     /// Implementations should call [`compute_subgrid_layout`](crate::compute_subgrid_layout), and then
     /// [`compute_oof_layout`](crate::compute_oof_layout). They must not cache the result, as it depends on the grids
     /// around the subgrid. If the tree uses a [`Cache`](crate::Cache) then they should call
     /// [`Cache::clear_entries`](crate::Cache::clear_entries).
     ///
-    /// The default implementation lays the subgrid out as if `subgrid` was `none`.
-    fn compute_subgrid_layout(
+    /// The default implementation ignores the parent's tracks. Trees that set
+    /// [`SUPPORTS_SUBGRID`](Self::SUPPORTS_SUBGRID) must override it, or subgrids will be laid out incorrectly.
+    fn compute_subgrid_child_layout(
         &mut self,
         node_id: NodeId,
         inputs: LayoutInput,
-        _subgrid: SubgridContext<'_, Self::CustomIdent>,
+        subgrid: SubgridContext<'_, Self::CustomIdent>,
     ) -> LayoutOutput {
+        let _ = subgrid;
         self.compute_child_layout(node_id, inputs)
     }
 

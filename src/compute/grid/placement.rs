@@ -487,23 +487,26 @@ pub(super) fn place_grid<Tree: LayoutGridContainer>(
             vertical: name_resolver.resolve_row_names(&child_style.grid_row()).into_origin_zero(explicit_row_count),
         };
 
+        let axes = if Tree::SUPPORTS_SUBGRID {
+            subgridded_axes(&child_style)
+        } else {
+            InBothAbsAxis { horizontal: false, vertical: false }
+        };
+
         let mut item =
             GridItem::new_with_style_and_order(child_node, child_style, align_items, justify_items, index as u32);
 
-        if let Some(container_style) = tree.get_subgrid_container_style(child_node) {
-            let axes = subgridded_axes(&container_style);
-            if axes.horizontal || axes.vertical {
-                if axes.horizontal {
-                    placement.horizontal =
-                        automatic_subgrid_span(placement.horizontal, container_style.grid_template_columns());
-                }
-                if axes.vertical {
-                    placement.vertical =
-                        automatic_subgrid_span(placement.vertical, container_style.grid_template_rows());
-                }
-                item.stretch_subgridded_axes(axes);
-                subgrids.push(SubgridItem { item_index: items.len(), axes, nest_index: 0 });
+        if axes.horizontal || axes.vertical {
+            let subgrid_style = tree.get_grid_container_style(child_node);
+            if axes.horizontal {
+                placement.horizontal =
+                    automatic_subgrid_span(placement.horizontal, subgrid_style.grid_template_columns());
             }
+            if axes.vertical {
+                placement.vertical = automatic_subgrid_span(placement.vertical, subgrid_style.grid_template_rows());
+            }
+            item.stretch_subgridded_axes(axes);
+            subgrids.push(SubgridItem { item_index: items.len(), axes, nest_index: 0 });
         }
 
         if let Some(track_count) = adopted_track_counts.horizontal {

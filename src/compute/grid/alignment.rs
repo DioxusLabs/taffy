@@ -396,7 +396,7 @@ pub(super) fn align_and_position_item<Tree: LayoutGridContainer>(
         vertical_margins_are_collapsible: Line::FALSE,
     };
     let mut layout_output = match subgrid {
-        Some(subgrid) => tree.compute_subgrid_layout(node, inputs, subgrid),
+        Some(subgrid) => tree.compute_subgrid_child_layout(node, inputs, subgrid),
         None => tree.compute_child_layout(node, inputs),
     };
 

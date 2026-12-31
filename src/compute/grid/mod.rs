@@ -267,7 +267,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 /// Lay out a subgrid whose tracks have already been sized along with those of the grid that it is nested within
 ///
 /// This is called by implementations of
-/// [`LayoutGridContainer::compute_subgrid_layout`](LayoutGridContainer::compute_subgrid_layout).
+/// [`LayoutGridContainer::compute_subgrid_child_layout`](LayoutGridContainer::compute_subgrid_child_layout).
 pub fn compute_subgrid_layout<Tree: LayoutGridContainer>(
     tree: &mut Tree,
     node: NodeId,

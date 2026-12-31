@@ -7,7 +7,7 @@ use super::types::{
     fixed_subgrid_line_count, update_item_contributions,
 };
 use super::{GridContainerConstants, compute_container_constants};
-use crate::geometry::{AbstractAxis, InBothAbsAxis, Line, Size};
+use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Size};
 use crate::style::{
     AlignContent, AvailableSpace, CalcHandle, Contain, GenericGridLineNameComponent, GenericGridTemplate,
     OriginZeroGridPlacement,
@@ -19,7 +19,7 @@ use crate::tree::{
 };
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, ResolveOrZero};
-use crate::{CheapCloneStr, GridAreaAxis, GridContainerStyle, LayoutGridContainer};
+use crate::{CheapCloneStr, GridAreaAxis, GridContainerStyle, GridItemStyle, LayoutGridContainer};
 
 /// A grid item which is a subgrid
 #[derive(Debug, Clone, Copy)]
@@ -58,7 +58,7 @@ impl<S: CheapCloneStr> SubgridAttachment<'_, S> {
         style: &Tree::GridContainerStyle<'_>,
         name_resolver: &mut NamedLineResolver<S>,
     ) {
-        let parent_style = nested_grid_style(tree, self.parent);
+        let parent_style = tree.get_grid_container_style(self.parent);
         for (axis, lines) in [(GridAreaAxis::Column, self.lines.horizontal), (GridAreaAxis::Row, self.lines.vertical)] {
             if let Some(lines) = lines {
                 let parent_areas = parent_style.grid_template_areas().into_iter().flatten();
@@ -68,20 +68,15 @@ impl<S: CheapCloneStr> SubgridAttachment<'_, S> {
     }
 }
 
-/// The container styles of a grid in a nest, in the axes of the outermost grid
-fn nested_grid_style<Tree: LayoutGridContainer>(tree: &Tree, node: NodeId) -> Tree::GridContainerStyle<'_> {
-    tree.get_subgrid_container_style(node).unwrap_or_else(|| tree.get_grid_container_style(node))
-}
-
-/// Which axes of a grid item that is itself a grid container are subgridded.
+/// Which axes of a grid item are subgridded.
 ///
 /// A box that is forced to establish an independent formatting context can't be a subgrid. Out-of-flow boxes can't be
 /// either, but they are never grid items here.
 ///
 /// <https://www.w3.org/TR/css-grid-2/#subgrid-listing>
-pub(super) fn subgridded_axes(style: &impl GridContainerStyle) -> InBothAbsAxis<bool> {
-    let horizontal = matches!(style.grid_template_columns(), GenericGridTemplate::Subgrid(_));
-    let vertical = matches!(style.grid_template_rows(), GenericGridTemplate::Subgrid(_));
+pub(super) fn subgridded_axes(style: &impl GridItemStyle) -> InBothAbsAxis<bool> {
+    let horizontal = style.is_subgridded(AbsoluteAxis::Horizontal);
+    let vertical = style.is_subgridded(AbsoluteAxis::Vertical);
     let is_eligible = (horizontal || vertical) && !style.contain().intersects(Contain::CONTENT);
     InBothAbsAxis { horizontal: is_eligible && horizontal, vertical: is_eligible && vertical }
 }
@@ -410,7 +405,7 @@ impl<S: CheapCloneStr> Nest<S> {
             height: Line { start: margin.top + inset.top, end: margin.bottom + inset.bottom },
         };
 
-        let gap_style = nested_grid_style(tree, node).gap();
+        let gap_style = tree.get_grid_container_style(node).gap();
         let gap = resolve_gap(tree, node, constants.inner_node_size);
         let parent_gap = parent.map_or(self.top_gap, |parent| self.subgrids[parent].gap);
         let subgrid = &mut self.subgrids[index];
@@ -434,7 +429,7 @@ impl<S: CheapCloneStr> Nest<S> {
         inputs: LayoutInput,
     ) -> GridContainerConstants {
         let subgrid = &self.subgrids[index];
-        let mut constants = compute_container_constants(tree, &nested_grid_style(tree, subgrid.node), inputs);
+        let mut constants = compute_container_constants(tree, &tree.get_grid_container_style(subgrid.node), inputs);
         let inset = constants.content_box_inset.sum_axes();
         for axis in AXES {
             if subgrid.lines(axis).is_none() {
@@ -785,7 +780,7 @@ impl<S: CheapCloneStr> Nest<S> {
         axis: AbstractAxis,
     ) {
         let NestedSubgrid { node, ref constants, ref grid, .. } = self.subgrids[index];
-        let track_counts = compute_explicit_track_counts(tree, &nested_grid_style(tree, node), constants);
+        let track_counts = compute_explicit_track_counts(tree, &tree.get_grid_container_style(node), constants);
         let abs_axis = axis.as_abs_naive();
         if self.is_placing || track_counts.get(abs_axis).0 == grid.auto_repetition_counts.get(abs_axis) {
             return;
@@ -809,7 +804,7 @@ impl<S: CheapCloneStr> Nest<S> {
                 parent_names: &self.grid(top, parent).name_resolver,
                 lines,
             };
-            let style = nested_grid_style(tree, node);
+            let style = tree.get_grid_container_style(node);
             let mut grid = place_grid(tree, node, style, &self.subgrids[i].constants, Some(attachment));
             let subgrid = &mut self.subgrids[i];
             for (new, old) in grid.subgrids.iter_mut().zip(&subgrid.grid.subgrids) {
@@ -921,7 +916,7 @@ fn collect_children<Tree: LayoutGridContainer>(
         subgrid.nest_index = first_index + offset;
         let SubgridItem { item_index, axes, .. } = *subgrid;
         let item = &parent_grid.items[item_index];
-        let style = nested_grid_style(tree, item.node);
+        let style = tree.get_grid_container_style(item.node);
         let constants = compute_container_constants(tree, &style, UNSIZED);
         let lines = InBothAbsAxis {
             horizontal: axes.horizontal.then(|| SubgridLines {
@@ -964,7 +959,7 @@ const UNSIZED: LayoutInput = LayoutInput {
 
 /// Resolve the `gap` of a grid in a nest
 fn resolve_gap<Tree: LayoutGridContainer>(tree: &Tree, node: NodeId, inner_node_size: Size<Option<f32>>) -> Size<f32> {
-    nested_grid_style(tree, node).gap().resolve_or_zero(inner_node_size, |val, basis| tree.calc(val, basis))
+    tree.get_grid_container_style(node).gap().resolve_or_zero(inner_node_size, |val, basis| tree.calc(val, basis))
 }
 
 /// The size of a track that hasn't been sized yet, if it has a fixed size
@@ -1007,7 +1002,7 @@ fn clamp_outer_size(constants: &GridContainerConstants, axis: AbstractAxis, size
 
 /// Everything that the layout of a subgrid needs to know about the grids around it.
 ///
-/// Passed to [`LayoutGridContainer::compute_subgrid_layout`], which should pass it on to
+/// Passed to [`LayoutGridContainer::compute_subgrid_child_layout`], which should pass it on to
 /// [`compute_subgrid_layout`](crate::compute_subgrid_layout).
 pub struct SubgridContext<'a, S: CheapCloneStr> {
     /// The nest that the subgrid is part of, which has been sized
