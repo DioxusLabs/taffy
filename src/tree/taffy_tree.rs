@@ -306,6 +306,7 @@ where
             // hoisted child list, and a box inside a hidden subtree is in no such list. Write the
             // final layout here so that it does not keep the layout from an earlier visible pass.
             self.taffy.nodes[node_id.into()].final_layout = Layout::with_order(0);
+            self.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::None;
             return compute_hidden_layout(self, node_id);
         }
 
@@ -320,6 +321,20 @@ where
 
             debug_log!(display_mode);
             debug_log_node!(inputs);
+
+            // Detailed layout info is only written by the grid algorithms, so info recorded while the node was a
+            // grid container must be discarded here. Otherwise it would still be used to position the node's
+            // absolutely positioned children.
+            let is_grid = match display_mode {
+                #[cfg(feature = "grid")]
+                Display::Grid => has_children,
+                #[cfg(feature = "grid_lanes")]
+                Display::GridLanes => has_children,
+                _ => false,
+            };
+            if !is_grid {
+                tree.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::None;
+            }
 
             // Dispatch to a layout algorithm based on the node's display style and whether the node has children or not.
             let mut output = match (display_mode, has_children) {
