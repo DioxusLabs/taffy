@@ -686,6 +686,7 @@ impl ItemGroup {
             min_size: Size::auto(),
             max_size: Size::auto(),
             aspect_ratio: None,
+            subgridded_axes: InBothAbsAxis { horizontal: false, vertical: false },
             padding: Rect::zero(),
             border: Rect::zero(),
             margin: Rect::zero(),
@@ -1044,7 +1045,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
     let mut style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, style.aspect_ratio());
     let GridContainerConstants {
         direction,
         contain,

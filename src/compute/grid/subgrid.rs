@@ -348,9 +348,9 @@ impl<S: CheapCloneStr> Nest<S> {
             self.subgrids[index].size.set(axis, None);
             self.subgrids[index].measurements.clear();
             self.update_box(tree, top, index);
-        }
-        if !self.is_sized.get(axis.other()) {
-            self.adopt_fixed_tracks(tree, top, axis.other());
+            if !self.is_sized.get(axis.other()) {
+                self.adopt_fixed_tracks(tree, top, index, axis.other());
+            }
         }
         if !self.has_collected_items {
             self.has_collected_items = true;
@@ -387,8 +387,14 @@ impl<S: CheapCloneStr> Nest<S> {
         top: &PlacedGrid<S>,
         index: usize,
     ) {
-        let NestedSubgrid { node, parent, item_index, area, size, .. } = self.subgrids[index];
-        let item = &self.grid(top, parent).items[item_index];
+        let NestedSubgrid { node, parent, item_index, mut area, size, .. } = self.subgrids[index];
+        let parent_grid = self.grid(top, parent);
+        let item = &parent_grid.items[item_index];
+        // The subgrid's aspect ratio can transfer the height of its rows to its columns, which are sized first
+        if area.height.is_none() && item.subgridded_axes.vertical {
+            let rows = &parent_grid.rows[item.track_range_excluding_lines(AbstractAxis::Block)];
+            area.height = self.fixed_size(tree, parent, rows, AbstractAxis::Block);
+        }
         let mut inputs = item.layout_input(tree, area);
         inputs.known_dimensions = size.or(inputs.known_dimensions);
         let margin = item.margin.resolve_or_zero(area.width, |val, basis| tree.calc(val, basis));
@@ -429,7 +435,8 @@ impl<S: CheapCloneStr> Nest<S> {
         inputs: LayoutInput,
     ) -> GridContainerConstants {
         let subgrid = &self.subgrids[index];
-        let mut constants = compute_container_constants(tree, &tree.get_grid_container_style(subgrid.node), inputs);
+        let mut constants =
+            compute_container_constants(tree, &tree.get_grid_container_style(subgrid.node), inputs, None);
         let inset = constants.content_box_inset.sum_axes();
         for axis in AXES {
             if subgrid.lines(axis).is_none() {
@@ -460,13 +467,12 @@ impl<S: CheapCloneStr> Nest<S> {
         &mut self,
         tree: &Tree,
         top: &PlacedGrid<S>,
+        index: usize,
         axis: AbstractAxis,
     ) {
-        for index in 0..self.subgrids.len() {
-            self.adopt_tracks(top, index, axis, |track, size| {
-                fixed_track_size(track, size, &|val, basis| tree.calc(val, basis))
-            });
-        }
+        self.adopt_tracks(top, index, axis, |track, size| {
+            fixed_track_size(track, size, &|val, basis| tree.calc(val, basis))
+        });
     }
 
     /// Set the tracks of a subgrid in a subgridded axis from those of its parent.
@@ -661,12 +667,22 @@ impl<S: CheapCloneStr> Nest<S> {
         item: &GridItem,
         axis: AbstractAxis,
     ) -> Option<f32> {
-        let NestedSubgrid { grid, constants, .. } = &self.subgrids[subgrid];
-        let tracks = &grid.tracks(axis)[item.track_range_excluding_lines(axis)];
+        let tracks = &self.subgrids[subgrid].grid.tracks(axis)[item.track_range_excluding_lines(axis)];
         if self.is_sized.get(axis) {
             return Some(spanned_base_size(tracks));
         }
-        let inner_size = constants.inner_node_size.get(axis);
+        self.fixed_size(tree, Some(subgrid), tracks, axis)
+    }
+
+    /// The size of some tracks of a grid that haven't been sized yet, if they all have a fixed size
+    fn fixed_size<Tree: LayoutGridContainer<CustomIdent = S>>(
+        &self,
+        tree: &Tree,
+        grid: Option<usize>,
+        tracks: &[GridTrack],
+        axis: AbstractAxis,
+    ) -> Option<f32> {
+        let inner_size = grid.and_then(|index| self.subgrids[index].constants.inner_node_size.get(axis));
         tracks.iter().map(|track| fixed_track_size(track, inner_size, &|val, basis| tree.calc(val, basis))).sum()
     }
 
@@ -828,7 +844,9 @@ impl<S: CheapCloneStr> Nest<S> {
             }
             self.current_axis = axis;
         } else {
-            self.adopt_fixed_tracks(tree, top, other_axis);
+            for i in 0..self.subgrids.len() {
+                self.adopt_fixed_tracks(tree, top, i, other_axis);
+            }
         }
         self.subgrids.iter_mut().for_each(|subgrid| subgrid.measurements.clear());
         self.refresh_items(tree, top, axis, true);
@@ -917,7 +935,7 @@ fn collect_children<Tree: LayoutGridContainer>(
         let SubgridItem { item_index, axes, .. } = *subgrid;
         let item = &parent_grid.items[item_index];
         let style = tree.get_grid_container_style(item.node);
-        let constants = compute_container_constants(tree, &style, UNSIZED);
+        let constants = compute_container_constants(tree, &style, UNSIZED, None);
         let lines = InBothAbsAxis {
             horizontal: axes.horizontal.then(|| SubgridLines {
                 span: item.column,
@@ -1125,7 +1143,7 @@ mod tests {
             },
         };
         let style = tree.get_grid_container_style(root);
-        let constants = compute_container_constants(&tree, &style, UNSIZED);
+        let constants = compute_container_constants(&tree, &style, UNSIZED, None);
         let mut grid = place_grid(&tree, root, style, &constants, None);
         Nest::new(&tree, root, &mut grid, &constants).subgrids
     }

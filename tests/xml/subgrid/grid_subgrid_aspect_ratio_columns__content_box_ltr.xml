@@ -1,0 +1,17 @@
+<test name="grid_subgrid_aspect_ratio_columns__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" grid-template-columns="100px 100px">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" aspect-ratio="2" grid-template-columns="subgrid" grid-column-start="1" grid-column-end="3">
+        <div box-sizing="content-box" direction="ltr" position="relative" width="10px" height="10px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="200" height="100" resolved-rows="100px" resolved-columns="100px 100px">
+      <node x="0" y="0" width="200" height="100" resolved-rows="100px" resolved-columns="subgrid [] [] []">
+        <node x="0" y="0" width="10" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

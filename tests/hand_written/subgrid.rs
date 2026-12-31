@@ -302,3 +302,23 @@ fn normal_gap_differs_from_zero() {
     assert_eq!(layout_with_gap(zero()), [[0.0, 0.0, 110.0, 10.0], [110.0, 0.0, 110.0, 10.0]]);
     assert_eq!(layout_with_gap(length(4.0)), [[0.0, 0.0, 108.0, 10.0], [112.0, 0.0, 108.0, 10.0]]);
 }
+
+/// The width that a row subgrid's aspect ratio gives it contributes to its parent's columns.
+/// Chrome only counts the width of its contents here, but does size the subgrid itself in the same way.
+#[test]
+fn aspect_ratio_of_row_subgrid_contributes_to_columns() {
+    let mut tree = new_test_tree();
+    let item = tree.new_leaf(sized(10.0, 10.0)).unwrap();
+    let style = Style {
+        grid_row: span(2),
+        aspect_ratio: Some(0.5),
+        justify_self: Some(AlignSelf::START),
+        ..grid("none", "subgrid")
+    };
+    let subgrid = tree.new_with_children(style, &[item]).unwrap();
+    let root = tree.new_with_children(grid("auto 50px", "100px 100px"), &[subgrid]).unwrap();
+    layout(&mut tree, root);
+
+    assert_eq!(rect(&tree, subgrid), [0.0, 0.0, 100.0, 200.0]);
+    assert_eq!(rect(&tree, root), [0.0, 0.0, 150.0, 200.0]);
+}

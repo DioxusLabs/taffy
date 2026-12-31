@@ -99,11 +99,13 @@ impl GridContainerConstants {
     }
 }
 
-/// Resolve the grid container's style against the layout inputs (step 1 of `compute_grid_layout`)
+/// Resolve the grid container's style against the layout inputs (step 1 of `compute_grid_layout`).
+/// `aspect_ratio` is `None` for a subgrid, because its aspect ratio is already applied to `inputs.known_dimensions`.
 fn compute_container_constants<Tree: LayoutGridContainer>(
     tree: &Tree,
     style: &Tree::GridContainerStyle<'_>,
     inputs: LayoutInput,
+    aspect_ratio: Option<f32>,
 ) -> GridContainerConstants {
     let LayoutInput { known_dimensions, parent_size, available_space, .. } = inputs;
 
@@ -113,7 +115,6 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
 
     // 1. Compute "available grid space"
     // https://www.w3.org/TR/css-grid-1/#available-grid-space
-    let aspect_ratio = style.aspect_ratio();
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let padding_border = padding + border;
@@ -135,7 +136,7 @@ fn compute_container_constants<Tree: LayoutGridContainer>(
         style
             .size()
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(style.aspect_ratio())
+            .maybe_apply_aspect_ratio(aspect_ratio)
             .maybe_add(box_sizing_adjustment)
     } else {
         Size::NONE
@@ -231,7 +232,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     inputs: LayoutInput,
 ) -> LayoutOutput {
     let style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, style.aspect_ratio());
 
     debug_log!("parent_size", dbg:inputs.parent_size);
     debug_log!("outer_node_size", dbg:constants.outer_node_size);

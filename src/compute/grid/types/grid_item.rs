@@ -73,6 +73,8 @@ pub(in super::super) struct GridItem {
     pub max_size: Size<LengthPercentageAuto>,
     /// The item's aspect_ratio style
     pub aspect_ratio: Option<f32>,
+    /// Which of the item's axes are subgridded
+    pub subgridded_axes: InBothAbsAxis<bool>,
     /// The item's padding style
     pub padding: Rect<LengthPercentage>,
     /// The item's border style
@@ -156,6 +158,7 @@ impl GridItem {
             min_size: style.min_size(),
             max_size: style.max_size(),
             aspect_ratio: style.aspect_ratio(),
+            subgridded_axes: InBothAbsAxis { horizontal: false, vertical: false },
             padding: style.padding(),
             border: style.border(),
             margin: style.margin(),
@@ -188,7 +191,7 @@ impl GridItem {
     pub fn stretch_subgridded_axes(&mut self, axes: InBothAbsAxis<bool>) {
         let auto_to_zero =
             |margin: LengthPercentageAuto| if margin.is_auto() { LengthPercentageAuto::ZERO } else { margin };
-        self.aspect_ratio = None;
+        self.subgridded_axes = axes;
         if axes.horizontal {
             self.size.width = Dimension::AUTO;
             self.min_size.width = LengthPercentageAuto::AUTO;
@@ -425,6 +428,17 @@ impl GridItem {
         }
     }
 
+    /// Fill in a missing size from the other axis using the item's aspect ratio. A subgridded axis is always sized by the
+    /// tracks that it spans, so nothing is transferred into it.
+    #[inline(always)]
+    fn apply_aspect_ratio(&self, size: Size<Option<f32>>) -> Size<Option<f32>> {
+        let transferred = size.maybe_apply_aspect_ratio(self.aspect_ratio);
+        Size {
+            width: if self.subgridded_axes.horizontal { size.width } else { transferred.width },
+            height: if self.subgridded_axes.vertical { size.height } else { transferred.height },
+        }
+    }
+
     /// Compute the known_dimensions to be passed to the child sizing functions
     /// The key thing that is being done here is applying stretch alignment, which is necessary to
     /// allow percentage sizes further down the tree to resolve properly in some cases
@@ -434,7 +448,6 @@ impl GridItem {
         grid_area_size: Size<Option<f32>>,
         margins: Size<f32>,
     ) -> Size<Option<f32>> {
-        let aspect_ratio = self.aspect_ratio;
         // CSS resolves percentage padding and border against the inline size of the containing
         // block. For a grid item under intrinsic measurement, that inline-size basis is the grid
         // area's width when it is definite.
@@ -447,22 +460,16 @@ impl GridItem {
         let box_sizing_adjustment =
             if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
         let inherent_size = self
-            .size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
+            .apply_aspect_ratio(self.size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)))
             .maybe_add(box_sizing_adjustment);
         let min_size = self
-            .min_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
+            .apply_aspect_ratio(self.min_size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)))
             .maybe_add(box_sizing_adjustment)
             // The size of the item is floored by its padding and border
             .or(padding_border_size.map(Some))
             .maybe_max(padding_border_size);
         let max_size = self
-            .max_size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(aspect_ratio)
+            .apply_aspect_ratio(self.max_size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)))
             .maybe_add(box_sizing_adjustment);
 
         let grid_area_minus_item_margins_size = grid_area_size.maybe_sub(margins).maybe_max(Size::ZERO);
@@ -498,9 +505,16 @@ impl GridItem {
 
             None
         });
+        // An explicit `stretch` takes precedence over a subgrid's aspect ratio
+        let stretched_subgrid_height = (self.subgridded_axes.horizontal
+            && self.align_self.keyword == AlignItemsKeyword::Stretch
+            && self.size.height.is_auto()
+            && !self.has_auto_block_margin())
+        .then_some(grid_area_minus_item_margins_size.height)
+        .flatten();
         // Reapply aspect ratio after stretch and absolute position width adjustments
         let Size { width, height } =
-            Size { width, height: inherent_size.height }.maybe_apply_aspect_ratio(aspect_ratio);
+            self.apply_aspect_ratio(Size { width, height: inherent_size.height.or(stretched_subgrid_height) });
 
         let height = height.or_else(|| {
             // A height that is a sizing keyword is not auto, so it does not stretch. The stretch
@@ -528,7 +542,7 @@ impl GridItem {
             None
         });
         // Reapply aspect ratio after stretch and absolute position height adjustments
-        let Size { width, height } = Size { width, height }.maybe_apply_aspect_ratio(aspect_ratio);
+        let Size { width, height } = self.apply_aspect_ratio(Size { width, height });
 
         // Clamp size by min and max width/height
         let Size { width, height } = Size { width, height }.maybe_clamp(min_size, max_size);
@@ -828,9 +842,7 @@ impl GridItem {
     ) -> Option<f32> {
         let box_sizing_adjustment =
             if self.box_sizing == BoxSizing::ContentBox { padding_border_size } else { Size::ZERO };
-        self.size
-            .maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis))
-            .maybe_apply_aspect_ratio(self.aspect_ratio)
+        self.apply_aspect_ratio(self.size.maybe_resolve(grid_area_size, |val, basis| tree.calc(val, basis)))
             .maybe_add(box_sizing_adjustment)
             .get(axis)
             .map(|size| {
@@ -858,9 +870,8 @@ impl GridItem {
                     .then(|| self.min_content_contribution_cached(axis, tree, grid_area_size, grid_area_size))
             })
             .or_else(|| {
-                self.min_size
-                    .maybe_resolve(grid_area_size.map(|size| size.unwrap_or(0.0)), |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(self.aspect_ratio)
+                let min_size_basis = grid_area_size.map(|size| size.unwrap_or(0.0));
+                self.apply_aspect_ratio(self.min_size.maybe_resolve(min_size_basis, |val, basis| tree.calc(val, basis)))
                     .maybe_add(box_sizing_adjustment)
                     .get(axis)
             })
