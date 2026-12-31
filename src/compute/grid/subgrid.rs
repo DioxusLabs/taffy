@@ -7,7 +7,7 @@ use super::types::{
     fixed_subgrid_line_count, update_item_contributions,
 };
 use super::{GridContainerConstants, compute_container_constants};
-use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis, Line, Size};
+use crate::geometry::{AbstractAxis, InBothAbsAxis, Line, Size};
 use crate::style::{
     AlignContent, AvailableSpace, CalcHandle, Contain, GenericGridLineNameComponent, GenericGridTemplate,
     OriginZeroGridPlacement,
@@ -75,8 +75,8 @@ impl<S: CheapCloneStr> SubgridAttachment<'_, S> {
 ///
 /// <https://www.w3.org/TR/css-grid-2/#subgrid-listing>
 pub(super) fn subgridded_axes(style: &impl GridItemStyle) -> InBothAbsAxis<bool> {
-    let horizontal = style.is_subgridded(AbsoluteAxis::Horizontal);
-    let vertical = style.is_subgridded(AbsoluteAxis::Vertical);
+    let horizontal = style.is_column_subgrid();
+    let vertical = style.is_row_subgrid();
     let is_eligible = (horizontal || vertical) && !style.contain().intersects(Contain::CONTENT);
     InBothAbsAxis { horizontal: is_eligible && horizontal, vertical: is_eligible && vertical }
 }
