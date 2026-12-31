@@ -4,8 +4,9 @@ use crate::geometry::Line;
 use crate::style::{GenericGridPlacement, OriginZeroGridPlacement};
 use core::cmp::{max, min};
 
+use super::placement::ItemPlacement;
 use super::types::TrackCounts;
-use super::{ItemPlacement, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
+use super::{MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
 
 /// Estimate the number of rows and columns in the grid
 /// This is used as a performance optimisation to pre-size vectors and reduce allocations. It also forms a necessary step
