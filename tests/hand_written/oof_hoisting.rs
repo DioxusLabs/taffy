@@ -547,4 +547,45 @@ mod oof_hoisting {
             }
         }
     }
+
+    /// An absolutely positioned child is only placed against a grid area while its containing
+    /// block is a grid container. The grid recorded by an earlier layout must not be reused.
+    #[test]
+    #[cfg(all(feature = "grid", feature = "block_layout"))]
+    fn grid_area_is_not_reused_after_display_change() {
+        let mut tree: TaffyTree<()> = TaffyTree::new();
+        let abs_style = Style {
+            position: Position::Absolute,
+            grid_column: Line { start: line(2), end: line(3) },
+            inset: Rect { left: length(3.0), right: auto(), top: length(0.0), bottom: auto() },
+            ..leaf_style(10.0, 10.0)
+        };
+        let abs = tree.new_leaf(abs_style).unwrap();
+        let in_flow = tree.new_leaf(leaf_style(10.0, 10.0)).unwrap();
+        let grid_style = Style {
+            display: Display::Grid,
+            position: Position::Relative,
+            grid_template_columns: vec![length(100.0), length(100.0)],
+            ..Default::default()
+        };
+        let container = tree.new_with_children(grid_style.clone(), &[abs, in_flow]).unwrap();
+        let root =
+            tree.new_with_children(Style { display: Display::Block, ..Default::default() }, &[container]).unwrap();
+
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(abs).unwrap().location, Point { x: 103.0, y: 0.0 });
+
+        tree.set_style(container, Style { display: Display::Block, ..grid_style.clone() }).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(abs).unwrap().location, Point { x: 3.0, y: 0.0 });
+
+        tree.set_style(container, grid_style).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert_eq!(tree.layout(abs).unwrap().location, Point { x: 103.0, y: 0.0 });
+
+        // A grid container without in-flow children is laid out as a leaf
+        tree.set_children(container, &[]).unwrap();
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        assert!(matches!(tree.detailed_layout_info(container), taffy::tree::DetailedLayoutInfo::None));
+    }
 }
