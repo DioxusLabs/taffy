@@ -1872,6 +1872,7 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
 
         let mut unfrozen_count: usize = 0;
         let mut items_space: f32 = 0.0;
+        let mut sum_abs_basis: f32 = 0.0;
         let mut sum_flex_grow: f32 = 0.0;
         let mut sum_flex_shrink: f32 = 0.0;
         for child in line.items.iter() {
@@ -1880,6 +1881,7 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
             } else {
                 unfrozen_count += 1;
                 items_space += child.flex_basis + child.margin.main_axis_sum(constants.dir);
+                sum_abs_basis += child.flex_basis.abs();
                 sum_flex_grow += child.flex_grow;
                 sum_flex_shrink += child.flex_shrink;
             }
@@ -1984,7 +1986,8 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         // Violations that cancel each other out rarely add up to exactly zero in floating point, so anything
         // within the rounding error of the sizes counts as zero. An item's share of the tolerance is small enough
         // that a total violation outside of the tolerance always freezes at least one item.
-        let tolerance = 2.0 * f32::EPSILON * (used_space.abs() + free_space.abs());
+        // The used space can be much smaller than the flex bases if there are negative margins.
+        let tolerance = 2.0 * f32::EPSILON * (used_space.abs().max(sum_abs_basis) + free_space.abs());
         let item_tolerance = tolerance / (2 * unfrozen_count) as f32;
 
         for child in line.items.iter_mut().filter(|child| !child.frozen) {
