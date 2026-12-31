@@ -4,6 +4,7 @@ use super::LengthPercentage;
 use crate::style_helpers::{
     FromFr, FromLength, FromPercent, TaffyAuto, TaffyFitContent, TaffyMaxContent, TaffyMinContent, TaffyZero,
 };
+use core::ptr::NonNull;
 
 #[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]
 std::compile_error!("Taffy only supports targets with a pointer width of 32 or 64 bits");
@@ -87,7 +88,8 @@ impl CalcHandle {
 /// CompactLengthInner implementation for 64 bit platforms
 #[cfg(target_pointer_width = "64")]
 mod inner {
-    use super::CalcHandle;
+    use super::{CalcHandle, non_null};
+    use core::ptr::NonNull;
 
     /// The low byte (8 bits)
     const TAG_MASK: usize = 0b11111111;
@@ -100,68 +102,65 @@ mod inner {
     /// (or neither) depending on the variant indicated by the tag.
     #[derive(Copy, Clone, Debug, PartialEq)]
     pub(super) struct CompactLengthInner {
-        /// The tagged pointer
-        tagged_ptr: *const (),
+        /// The tagged pointer. Every tag has at least one bit set, so it is never null.
+        tagged_ptr: NonNull<()>,
     }
     impl CompactLengthInner {
         /// Construct a `CompactLengthInner` from a tag and calc handle
         #[inline(always)]
         pub(super) fn from_calc(handle: CalcHandle, tag: usize) -> Self {
-            let tagged_ptr = handle.0.map_addr(|addr| addr | tag);
-            Self { tagged_ptr }
+            Self { tagged_ptr: non_null(handle.0.map_addr(|addr| addr | tag)) }
         }
 
         /// Construct a `CompactLengthInner` from a tag and numeric value
         #[inline(always)]
         pub(super) const fn from_val(val: f32, tag: usize) -> Self {
-            let tagged_ptr = (((val.to_bits() as usize) << 32) | tag) as *const ();
-            Self { tagged_ptr }
+            Self { tagged_ptr: non_null((((val.to_bits() as usize) << 32) | tag) as *const ()) }
         }
 
         /// Construct a `CompactLengthInner` from only a tag
         #[inline(always)]
         pub(super) const fn from_tag(tag: usize) -> Self {
-            let tagged_ptr = tag as *const ();
-            Self { tagged_ptr }
+            Self { tagged_ptr: non_null(tag as *const ()) }
         }
 
         /// Get the calc tag (low 3 bits)
         #[inline(always)]
         #[cfg(feature = "calc")]
         pub(super) fn calc_tag(self) -> usize {
-            (self.tagged_ptr as usize) & CALC_TAG_MASK
+            (self.tagged_ptr.as_ptr() as usize) & CALC_TAG_MASK
         }
 
         /// Get the general tag (low 8 bits)
         #[inline(always)]
         pub(super) fn tag(self) -> usize {
-            (self.tagged_ptr as usize) & TAG_MASK
+            (self.tagged_ptr.as_ptr() as usize) & TAG_MASK
         }
 
         /// Get the calc handle (with the tag bits cleared)
         #[inline(always)]
         pub(super) fn calc_handle(self) -> CalcHandle {
-            CalcHandle(self.tagged_ptr.map_addr(|addr| addr & !CALC_TAG_MASK))
+            CalcHandle(self.tagged_ptr.as_ptr().cast_const().map_addr(|addr| addr & !CALC_TAG_MASK))
         }
 
         /// Get the numeric value
         #[inline(always)]
         pub(super) fn value(self) -> f32 {
-            f32::from_bits((self.tagged_ptr as usize >> 32) as u32)
+            f32::from_bits((self.tagged_ptr.as_ptr() as usize >> 32) as u32)
         }
 
         /// Get the serialized value.
         #[inline(always)]
         #[cfg(feature = "serde")]
         pub(super) fn serialized(self) -> u64 {
-            (self.tagged_ptr as usize as u64).rotate_left(32)
+            (self.tagged_ptr.as_ptr() as usize as u64).rotate_left(32)
         }
 
-        /// Derialized from a value.
+        /// Deserialized from a value. Returns `None` if the value has no tag.
         #[inline(always)]
         #[cfg(feature = "serde")]
-        pub(super) fn from_serialized(value: u64) -> Self {
-            Self { tagged_ptr: value.rotate_right(32) as usize as *const () }
+        pub(super) fn from_serialized(value: u64) -> Option<Self> {
+            NonNull::new(value.rotate_right(32) as usize as *mut ()).map(|tagged_ptr| Self { tagged_ptr })
         }
     }
 }
@@ -169,7 +168,8 @@ mod inner {
 /// CompactLengthInner implementation for 32 bit platforms
 #[cfg(target_pointer_width = "32")]
 mod inner {
-    use super::CalcHandle;
+    use super::{CalcHandle, non_null};
+    use core::ptr::NonNull;
 
     /// The low byte (8 bits)
     const TAG_MASK: usize = 0b11111111;
@@ -183,8 +183,9 @@ mod inner {
     ///   handle).
     #[derive(Copy, Clone, Debug, PartialEq)]
     pub(super) struct CompactLengthInner {
-        /// Low 32 bits: the tag or tagged low half of a calc handle
-        low: *const (),
+        /// Low 32 bits: the tag or tagged low half of a calc handle.
+        /// Every tag has at least one bit set, so it is never null.
+        low: NonNull<()>,
         /// High 32 bits: the `f32` value bits or high half of a calc handle
         high: u32,
     }
@@ -193,38 +194,38 @@ mod inner {
         /// Construct a `CompactLengthInner` from a tag and calc handle
         #[inline(always)]
         pub(super) fn from_calc(handle: CalcHandle, tag: usize) -> Self {
-            Self { low: handle.0.map_addr(|addr| addr | tag), high: handle.1 }
+            Self { low: non_null(handle.0.map_addr(|addr| addr | tag)), high: handle.1 }
         }
 
         /// Construct a `CompactLengthInner` from a tag and numeric value
         #[inline(always)]
         pub(super) const fn from_val(val: f32, tag: usize) -> Self {
-            Self { low: core::ptr::without_provenance(tag), high: val.to_bits() }
+            Self { low: non_null(core::ptr::without_provenance(tag)), high: val.to_bits() }
         }
 
         /// Construct a `CompactLengthInner` from only a tag
         #[inline(always)]
         pub(super) const fn from_tag(tag: usize) -> Self {
-            Self { low: core::ptr::without_provenance(tag), high: 0 }
+            Self { low: non_null(core::ptr::without_provenance(tag)), high: 0 }
         }
 
         /// Get the calc tag (low 3 bits)
         #[inline(always)]
         #[cfg(feature = "calc")]
         pub(super) fn calc_tag(self) -> usize {
-            self.low.addr() & CALC_TAG_MASK
+            self.low.addr().get() & CALC_TAG_MASK
         }
 
         /// Get the general tag (low 8 bits)
         #[inline(always)]
         pub(super) fn tag(self) -> usize {
-            self.low.addr() & TAG_MASK
+            self.low.addr().get() & TAG_MASK
         }
 
         /// Get the calc handle (with the tag bits cleared)
         #[inline(always)]
         pub(super) fn calc_handle(self) -> CalcHandle {
-            CalcHandle(self.low.map_addr(|addr| addr & !CALC_TAG_MASK), self.high)
+            CalcHandle(self.low.as_ptr().cast_const().map_addr(|addr| addr & !CALC_TAG_MASK), self.high)
         }
 
         /// Get the numeric value
@@ -237,19 +238,29 @@ mod inner {
         #[inline(always)]
         #[cfg(feature = "serde")]
         pub(super) fn serialized(self) -> u64 {
-            ((self.low.addr() as u64) << 32) | (self.high as u64)
+            ((self.low.addr().get() as u64) << 32) | (self.high as u64)
         }
 
-        /// Deserialized from a value.
+        /// Deserialized from a value. Returns `None` if the value has no tag.
         #[inline(always)]
         #[cfg(feature = "serde")]
-        pub(super) fn from_serialized(value: u64) -> Self {
-            Self { low: core::ptr::without_provenance((value >> 32) as usize), high: value as u32 }
+        pub(super) fn from_serialized(value: u64) -> Option<Self> {
+            let low = NonNull::new(core::ptr::without_provenance_mut((value >> 32) as usize))?;
+            Some(Self { low, high: value as u32 })
         }
     }
 }
 
 use inner::CompactLengthInner;
+
+/// Convert a tagged pointer to a `NonNull`, which leaves the null pointer free to represent `None` in `Option<CompactLength>`
+#[inline(always)]
+const fn non_null(tagged_ptr: *const ()) -> NonNull<()> {
+    match NonNull::new(tagged_ptr.cast_mut()) {
+        Some(tagged_ptr) => tagged_ptr,
+        None => panic!("CompactLength has no tag"),
+    }
+}
 
 /// A representation of a length as a compact 64-bit tagged pointer
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -673,7 +684,9 @@ impl<'de> serde::Deserialize<'de> for CompactLength {
         D: serde::Deserializer<'de>,
     {
         let bits: u64 = u64::deserialize(deserializer)?;
-        let value = Self(CompactLengthInner::from_serialized(bits));
+        let Some(value) = CompactLengthInner::from_serialized(bits).map(Self) else {
+            return Err(serde::de::Error::custom("Cannot deserialize a length without a tag"));
+        };
         // Note: validation intentionally excludes the CALC_TAG as deserializing calc() values is not supported.
         // All of the accepted tags have `NON_POINTER_BIT` set, so a calc() tag can never pass validation.
         if matches!(
@@ -853,6 +866,7 @@ mod tests {
     #[test]
     fn size_and_alignment() {
         assert_eq!(core::mem::size_of::<CompactLength>(), 8);
+        assert_eq!(core::mem::size_of::<Option<CompactLength>>(), 8);
         assert_eq!(core::mem::align_of::<CompactLength>(), core::mem::align_of::<*const ()>());
         assert_eq!(core::mem::size_of::<CalcHandle>(), 8);
         assert_eq!(core::mem::align_of::<CalcHandle>(), core::mem::align_of::<*const ()>());
@@ -864,7 +878,7 @@ mod tests {
         let len = CompactLength::length(12.5);
         let expected = ((CompactLength::LENGTH_TAG as u64) << 32) | (12.5_f32.to_bits() as u64);
         assert_eq!(len.0.serialized(), expected);
-        assert_eq!(CompactLength(CompactLengthInner::from_serialized(expected)), len);
+        assert_eq!(CompactLengthInner::from_serialized(expected).map(CompactLength), Some(len));
     }
 
     #[test]

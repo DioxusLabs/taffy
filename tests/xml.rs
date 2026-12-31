@@ -419,8 +419,8 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
             right: parse_or(xnode.attribute("border-right"), LengthPercentage::ZERO),
         },
         gap: Size {
-            width: parse_or(xnode.attribute("column-gap"), LengthPercentage::ZERO),
-            height: parse_or(xnode.attribute("row-gap"), LengthPercentage::ZERO),
+            width: maybe_parse(xnode.attribute("column-gap")),
+            height: maybe_parse(xnode.attribute("row-gap")),
         },
 
         aspect_ratio: maybe_parse(xnode.attribute("aspect-ratio")),

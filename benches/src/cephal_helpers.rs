@@ -187,8 +187,8 @@ pub fn style(value: &taffy::Style) -> Style {
         height: c::LengthPercentageAuto(length(value.max_size.height.into_raw())),
     };
     result.gap = Size {
-        width: c::LengthPercentage(length(value.gap.width.into_raw())),
-        height: c::LengthPercentage(length(value.gap.height.into_raw())),
+        width: c::LengthPercentage(length(value.gap.width.unwrap_or(taffy::style_helpers::zero()).into_raw())),
+        height: c::LengthPercentage(length(value.gap.height.unwrap_or(taffy::style_helpers::zero()).into_raw())),
     };
     result.inset = cephal::Rect {
         left: c::LengthPercentageAuto(length(value.inset.left.into_raw())),

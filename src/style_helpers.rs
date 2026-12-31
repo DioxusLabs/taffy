@@ -422,10 +422,10 @@ impl FromLength for f32 {
         value.into() as f32
     }
 }
-impl FromLength for Option<f32> {
+impl<T: FromLength> FromLength for Option<T> {
     #[inline(always)]
     fn from_length<Input: Into<f64> + Copy>(value: Input) -> Self {
-        Some(value.into() as f32)
+        Some(T::from_length(value))
     }
 }
 impl<T: FromLength> FromLength for Point<T> {
@@ -503,10 +503,10 @@ impl FromPercent for f32 {
         percent.into() as f32
     }
 }
-impl FromPercent for Option<f32> {
+impl<T: FromPercent> FromPercent for Option<T> {
     #[inline(always)]
     fn from_percent<Input: Into<f64> + Copy>(percent: Input) -> Self {
-        Some(percent.into() as f32)
+        Some(T::from_percent(percent))
     }
 }
 impl<T: FromPercent> FromPercent for Point<T> {

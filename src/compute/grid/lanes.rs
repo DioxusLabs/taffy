@@ -1084,7 +1084,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     let stacking_axis = grid_axis.other();
     let fit_tolerance = style.fit_tolerance();
     let dense = style.grid_auto_flow().is_dense();
-    let stacking_gap_style = style.gap().get(stacking_axis);
+    let stacking_gap_style = style.gap().get(stacking_axis).unwrap_or(LengthPercentage::ZERO);
     let (grid_axis_alignment, stacking_axis_alignment) = match grid_axis {
         AbstractAxis::Inline => (justify_content, align_content),
         AbstractAxis::Block => (align_content, justify_content),

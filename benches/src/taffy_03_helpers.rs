@@ -88,7 +88,7 @@ fn convert_style(style: taffy::style::Style) -> taffy_03::style::Style {
         min_size: convert_size(style.min_size, convert_dimension),
         max_size: convert_size(style.max_size, convert_dimension),
         aspect_ratio: style.aspect_ratio,
-        gap: convert_size(style.gap, convert_length_percentage),
+        gap: convert_size(style.gap.map(|gap| gap.unwrap_or(taffy::style_helpers::zero())), convert_length_percentage),
         // Alignment
         align_items: None,
         align_self: None,

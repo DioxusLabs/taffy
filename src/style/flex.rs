@@ -25,8 +25,10 @@ pub trait FlexboxContainerStyle: CoreStyle {
     }
 
     /// How large should the gaps between items in a grid or flex container be?
+    ///
+    /// `None` is the CSS value `normal`, which is a gap of zero.
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
+    fn gap(&self) -> Size<Option<LengthPercentage>> {
         Style::<Self::CustomIdent>::DEFAULT.gap
     }
 
