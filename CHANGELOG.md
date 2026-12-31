@@ -5,6 +5,7 @@
 - Reject invalid grid spans in CSS and recognize `auto` and `span` independently of case in grid placements.
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
+- Fix absolutely positioned children of a `TaffyTree` node being placed against a stale grid area after the node stops being a grid container.
 - Flexbox: freeze items whose used flex factor (grow when growing, shrink when shrinking) is zero, as the "Size inflexible items" step of CSS Flexbox §9.7 requires.
 
 ## 0.17.0
