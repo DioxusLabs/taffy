@@ -1,0 +1,15 @@
+<test name="grid_subgrid_empty_single_track__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" grid-template-rows="auto" grid-template-columns="auto auto">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" margin-top="3px" margin-left="3px" margin-bottom="3px" margin-right="3px" padding-top="10px" padding-left="40px" padding-bottom="30px" padding-right="20px" grid-template-rows="subgrid" grid-template-columns="subgrid"/>
+      <div box-sizing="content-box" direction="rtl" position="relative" width="20px" height="10px"/>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="86" height="46" resolved-rows="46px" resolved-columns="66px 20px">
+      <node x="23" y="3" width="60" height="40" resolved-rows="subgrid [] []" resolved-columns="subgrid [] []"/>
+      <node x="0" y="0" width="20" height="10"/>
+    </node>
+  </expectations>
+</test>

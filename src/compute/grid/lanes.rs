@@ -686,6 +686,7 @@ impl ItemGroup {
             min_size: Size::auto(),
             max_size: Size::auto(),
             aspect_ratio: None,
+            subgridded_axes: InBothAbsAxis { horizontal: false, vertical: false },
             padding: Rect::zero(),
             border: Rect::zero(),
             margin: Rect::zero(),
@@ -706,6 +707,7 @@ impl ItemGroup {
             max_content_contribution_cache: Size::NONE.with(grid_axis, Some(self.max_content)),
             y_position: 0.0,
             height: 0.0,
+            lifted: None,
             oof_candidates: OofCandidates::NONE,
         };
 
@@ -1043,7 +1045,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
 ) -> LayoutOutput {
     let LayoutInput { known_dimensions, run_mode, .. } = inputs;
     let mut style = tree.get_grid_container_style(node);
-    let constants = compute_container_constants(tree, &style, inputs);
+    let constants = compute_container_constants(tree, &style, inputs, style.aspect_ratio());
     let GridContainerConstants {
         direction,
         contain,
@@ -1818,6 +1820,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             normal_as_start,
             item.baseline_shim,
             direction,
+            None,
             #[cfg(feature = "content_size")]
             padding_box_inset,
             #[cfg(feature = "content_size")]
@@ -1846,6 +1849,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                     grid_axis_counts,
                     grid_axis_tracks,
                     detailed_column_line_names,
+                    false,
                 ),
                 areas,
             )
@@ -1860,6 +1864,7 @@ pub fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                     grid_axis_counts,
                     grid_axis_tracks,
                     detailed_row_line_names,
+                    false,
                 ),
                 areas,
             )

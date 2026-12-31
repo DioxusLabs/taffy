@@ -53,6 +53,7 @@ use crate::style_helpers::TaffyAuto as _;
 use core::fmt::Debug;
 
 #[cfg(feature = "grid")]
+#[cfg(feature = "grid")]
 use crate::geometry::Line;
 #[cfg(feature = "serde")]
 use crate::style_helpers;
@@ -805,7 +806,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub justify_content: JustifyContent,
     /// How large should the gaps between items in a grid or flex container be?
     ///
-    /// `None` is the CSS value `normal`, which is a gap of zero.
+    /// `None` is the CSS value `normal`. In a subgridded axis it is the same gap as the parent grid's, and everywhere
+    /// else it is zero.
     #[cfg(any(feature = "flexbox", feature = "grid"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub gap: Size<Option<LengthPercentage>>,
@@ -1661,6 +1663,14 @@ impl<S: CheapCloneStr> GridItemStyle for Style<S> {
     fn justify_self(&self) -> Option<AlignSelf> {
         self.justify_self
     }
+    #[inline(always)]
+    fn columns_are_subgridded(&self) -> bool {
+        self.display == Display::Grid && matches!(self.grid_template_columns, GridTemplate::Subgrid(_))
+    }
+    #[inline(always)]
+    fn rows_are_subgridded(&self) -> bool {
+        self.display == Display::Grid && matches!(self.grid_template_rows, GridTemplate::Subgrid(_))
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1680,6 +1690,14 @@ impl<T: GridItemStyle> GridItemStyle for &'_ T {
     #[inline(always)]
     fn justify_self(&self) -> Option<AlignSelf> {
         (*self).justify_self()
+    }
+    #[inline(always)]
+    fn columns_are_subgridded(&self) -> bool {
+        (*self).columns_are_subgridded()
+    }
+    #[inline(always)]
+    fn rows_are_subgridded(&self) -> bool {
+        (*self).rows_are_subgridded()
     }
 }
 

@@ -32,7 +32,10 @@ use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
 use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{LayoutGridContainer, compute::compute_grid_layout};
+use crate::{
+    LayoutGridContainer,
+    compute::{SubgridContext, compute_grid_layout, compute_subgrid_layout},
+};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -547,6 +550,8 @@ impl<NodeContext, MeasureFunction> LayoutGridContainer for TaffyView<'_, NodeCon
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
+    const SUPPORTS_SUBGRID: bool = true;
+
     type GridContainerStyle<'a>
         = &'a Style
     where
@@ -564,6 +569,18 @@ where
     #[inline(always)]
     fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_> {
         &self.taffy.nodes[child_node_id.into()].style
+    }
+
+    fn compute_subgrid_child_layout(
+        &mut self,
+        node_id: NodeId,
+        _inputs: LayoutInput,
+        subgrid: SubgridContext<'_, Self::CustomIdent>,
+    ) -> LayoutOutput {
+        let mut output = compute_subgrid_layout(self, node_id, subgrid);
+        compute_oof_layout(self, node_id, &mut output);
+        self.taffy.nodes[node_id.into()].cache.clear_entries();
+        output
     }
 
     #[inline(always)]

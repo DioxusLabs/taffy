@@ -1,0 +1,33 @@
+<test name="grid_subgrid_depth_3_same_axis__content_box_rtl" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="rtl" position="absolute" column-gap="10px" grid-template-columns="auto auto auto">
+      <div display="grid" box-sizing="content-box" direction="rtl" position="relative" column-gap="20px" padding-top="0px" padding-left="3px" padding-bottom="0px" padding-right="3px" border-top="1px" border-left="1px" border-bottom="1px" border-right="1px" grid-template-columns="subgrid" grid-column-start="span 3">
+        <div display="grid" box-sizing="content-box" direction="rtl" position="relative" column-gap="4px" margin-top="0px" margin-left="2px" margin-bottom="0px" margin-right="2px" padding-top="0px" padding-left="5px" padding-bottom="0px" padding-right="5px" grid-template-columns="subgrid" grid-column-start="span 3">
+          <div display="grid" box-sizing="content-box" direction="rtl" position="relative" padding-top="0px" padding-left="7px" padding-bottom="0px" padding-right="7px" grid-template-columns="subgrid" grid-column-start="2" grid-column-end="span 2">
+            <div box-sizing="content-box" direction="rtl" position="relative" width="40px" height="10px"/>
+            <div box-sizing="content-box" direction="rtl" position="relative" width="40px" height="10px"/>
+          </div>
+          <div box-sizing="content-box" direction="rtl" position="relative" width="30px" height="10px"/>
+        </div>
+        <div box-sizing="content-box" direction="rtl" position="relative" width="10px" height="10px"/>
+        <div box-sizing="content-box" direction="rtl" position="relative" width="60px" height="10px"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="183" height="32" resolved-rows="32px" resolved-columns="38px 70px 55px">
+      <node x="0" y="0" width="183" height="32" resolved-rows="20px 10px" resolved-columns="subgrid [] [] [] []">
+        <node x="6" y="1" width="171" height="20" resolved-rows="10px 10px" resolved-columns="subgrid [] [] [] []">
+          <node x="5" y="0" width="127" height="10" resolved-rows="10px" resolved-columns="subgrid [] [] []">
+            <node x="80" y="0" width="40" height="10"/>
+            <node x="7" y="0" width="40" height="10"/>
+          </node>
+          <node x="136" y="10" width="30" height="10"/>
+        </node>
+        <node x="169" y="21" width="10" height="10"/>
+        <node x="70" y="21" width="60" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

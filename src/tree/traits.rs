@@ -139,10 +139,10 @@ use crate::style::{GridContainerStyle, GridItemStyle};
 #[cfg(feature = "block_layout")]
 use crate::{BlockContainerStyle, BlockContext, BlockItemStyle};
 
-#[cfg(feature = "grid")]
-use crate::compute::grid::DetailedGridInfo;
 #[cfg(feature = "grid_lanes")]
 use crate::compute::grid::DetailedGridLanesInfo;
+#[cfg(feature = "grid")]
+use crate::compute::grid::{DetailedGridInfo, SubgridContext};
 
 /// Taffy's abstraction for downward tree traversal.
 ///
@@ -329,6 +329,14 @@ pub trait LayoutFlexboxContainer: LayoutPartialTree {
 #[cfg(feature = "grid")]
 /// Extends [`LayoutPartialTree`] with getters for the styles required for CSS Grid layout
 pub trait LayoutGridContainer: LayoutPartialTree {
+    /// Whether the tree supports subgrids. If it is `false` then `subgrid` is treated as `none`.
+    ///
+    /// Trees that set this to `true` must also implement
+    /// [`compute_subgrid_child_layout`](Self::compute_subgrid_child_layout). Taffy will read the styles of, and measure,
+    /// the descendants of nested subgrids while laying out the outermost grid, so the tree must be able to access more
+    /// than a node's direct children.
+    const SUPPORTS_SUBGRID: bool = false;
+
     /// The style type representing the CSS Grid container's styles
     type GridContainerStyle<'a>: GridContainerStyle<CustomIdent = Self::CustomIdent>
     where
@@ -346,6 +354,27 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     ///
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
+
+    /// Lay out a subgrid. Called instead of [`compute_child_layout`](LayoutPartialTree::compute_child_layout) for the
+    /// final layout of items for which [`GridItemStyle::columns_are_subgridded`] or [`GridItemStyle::rows_are_subgridded`]
+    /// returned `true`.
+    ///
+    /// Implementations should call [`compute_subgrid_layout`](crate::compute_subgrid_layout), and then
+    /// [`compute_oof_layout`](crate::compute_oof_layout). They must not cache the result, as it depends on the grids
+    /// around the subgrid. If the tree uses a [`Cache`](crate::Cache) then they should call
+    /// [`Cache::clear_entries`](crate::Cache::clear_entries).
+    ///
+    /// The default implementation ignores the parent's tracks. Trees that set
+    /// [`SUPPORTS_SUBGRID`](Self::SUPPORTS_SUBGRID) must override it, or subgrids will be laid out incorrectly.
+    fn compute_subgrid_child_layout(
+        &mut self,
+        node_id: NodeId,
+        inputs: LayoutInput,
+        subgrid: SubgridContext<'_, Self::CustomIdent>,
+    ) -> LayoutOutput {
+        let _ = subgrid;
+        self.compute_child_layout(node_id, inputs)
+    }
 
     /// Set the node's detailed grid information
     ///

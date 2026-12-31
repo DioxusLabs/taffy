@@ -184,7 +184,7 @@ pub enum GridTemplate<S: CheapCloneStr = DefaultCheapStr> {
     Tracks(Vec<GridTemplateComponent<S>>),
     /// `subgrid`, followed by an optional list of line names
     ///
-    /// Layout does not support subgrids yet, and treats this as `none`.
+    /// Treated as `none` if the node's parent isn't a grid, or if the node has layout or paint containment.
     // Boxed slice rather than `Vec` so that `GridTemplate` is no larger than a `Vec`
     Subgrid(Box<[GridLineNameComponent<S>]>),
 }
@@ -368,7 +368,8 @@ pub trait GridContainerStyle: CoreStyle {
 
     /// How large should the gaps between items in a grid or flex container be?
     ///
-    /// `None` is the CSS value `normal`, which is a gap of zero.
+    /// `None` is the CSS value `normal`. In a subgridded axis it is the same gap as the parent grid's, and everywhere
+    /// else it is zero.
     #[inline(always)]
     fn gap(&self) -> Size<Option<LengthPercentage>> {
         Style::<Self::CustomIdent>::DEFAULT.gap
@@ -457,6 +458,25 @@ pub trait GridItemStyle: CoreStyle {
             AbsoluteAxis::Horizontal => self.grid_column(),
             AbsoluteAxis::Vertical => self.grid_row(),
         }
+    }
+
+    /// Whether the item is itself a CSS Grid container with `grid-template-columns: subgrid`
+    ///
+    /// Should return `false` for items that can't be subgrids, such as replaced elements. Taffy checks
+    /// [`contain`](CoreStyle::contain) itself.
+    ///
+    /// Only called if the tree sets [`SUPPORTS_SUBGRID`](crate::LayoutGridContainer::SUPPORTS_SUBGRID).
+    #[inline(always)]
+    fn columns_are_subgridded(&self) -> bool {
+        false
+    }
+
+    /// Whether the item is itself a CSS Grid container with `grid-template-rows: subgrid`
+    ///
+    /// See [`columns_are_subgridded`](Self::columns_are_subgridded) for when this should return `false`.
+    #[inline(always)]
+    fn rows_are_subgridded(&self) -> bool {
+        false
     }
 }
 
@@ -923,6 +943,19 @@ impl Line<NonNamedGridPlacement> {
     }
 }
 
+impl Line<OriginZeroLine> {
+    /// Clamp the lines into a subgridded axis, preserving a span of at least 1 track.
+    /// Areas entirely outside of the subgrid are moved into its nearest track.
+    ///
+    /// See: <https://www.w3.org/TR/css-grid-2/#subgrid-implicit>
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        let last_line = track_count.clamp(1, MAX_GRID_TRACKS) as i16;
+        let start = self.start.0.clamp(0, last_line - 1);
+        let end = self.end.0.clamp(start + 1, last_line);
+        Line { start: OriginZeroLine(start), end: OriginZeroLine(end) }
+    }
+}
+
 impl Line<OriginZeroGridPlacement> {
     #[inline]
     /// Whether the track position is definite in this axis (or the item will need auto placement)
@@ -949,6 +982,16 @@ impl Line<OriginZeroGridPlacement> {
             (GP::Auto, GP::Line(line)) => Line { start: line - 1, end: line },
             _ => panic!("resolve_definite_grid_tracks should only be called on definite grid tracks"),
         }
+    }
+
+    /// Clamp the placement into a subgridded axis, which has exactly `track_count` tracks and never gains implicit ones
+    pub(crate) fn clamp_to_adopted_tracks(self, track_count: u16) -> Self {
+        use OriginZeroGridPlacement as GP;
+        if self.is_definite() {
+            let lines = self.resolve_definite_grid_lines().clamp_to_adopted_tracks(track_count);
+            return Line { start: GP::Line(lines.start), end: GP::Line(lines.end) };
+        }
+        Line { start: GP::Span(self.indefinite_span().min(track_count)), end: GP::Auto }
     }
 
     /// For absolutely positioned items:

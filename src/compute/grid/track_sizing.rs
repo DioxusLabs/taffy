@@ -130,7 +130,7 @@ where
         let available_space = grid_area_size.with(self.axis, None);
         let margin_axis_sums = self.margins_axis_sums_with_baseline_shims(item, available_space.width);
         let contribution = item.min_content_contribution_cached(self.axis, self.tree, grid_area_size, available_space);
-        contribution + margin_axis_sums.get(self.axis)
+        contribution + margin_axis_sums.get(self.axis) + item.lifted_margin()
     }
 
     /// Retrieve the item's max content contribution from the cache or compute it using the provided parameters
@@ -140,7 +140,7 @@ where
         let available_space = grid_area_size.with(self.axis, None);
         let margin_axis_sums = self.margins_axis_sums_with_baseline_shims(item, available_space.width);
         let contribution = item.max_content_contribution_cached(self.axis, self.tree, grid_area_size, available_space);
-        contribution + margin_axis_sums.get(self.axis)
+        contribution + margin_axis_sums.get(self.axis) + item.lifted_margin()
     }
 
     /// The minimum contribution of an item is the smallest outer size it can have.
@@ -157,7 +157,7 @@ where
         let margin_axis_sums = self.margins_axis_sums_with_baseline_shims(item, available_space.width);
         let contribution =
             item.minimum_contribution_cached(self.tree, self.axis, axis_tracks, grid_area_size, self.inner_node_size);
-        contribution + margin_axis_sums.get(self.axis)
+        contribution + margin_axis_sums.get(self.axis) + item.lifted_margin()
     }
 }
 
@@ -425,11 +425,11 @@ fn initialize_track_sizes(
         //     Resolve to an absolute length and use that size as the track’s initial base size.
         //     Note: Indefinite lengths cannot occur, as they’re treated as auto.
         // - An intrinsic sizing function
-        //     Use an initial base size of zero.
+        //     Use an initial base size of zero (or make room for the edges of subgrids).
         track.base_size = track
             .min_track_sizing_function
             .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(0.0);
+            .unwrap_or(track.subgrid_edge_margin);
 
         // For each track, if the track’s max track sizing function is:
         // - A fixed sizing function
@@ -451,7 +451,7 @@ fn initialize_track_sizes(
 }
 
 /// 11.5.1 Shim baseline-aligned items so their intrinsic size contributions reflect their baseline alignment.
-fn resolve_item_baselines(
+pub(super) fn resolve_item_baselines(
     tree: &mut impl LayoutPartialTree,
     axis: AbstractAxis,
     items: &mut [GridItem],

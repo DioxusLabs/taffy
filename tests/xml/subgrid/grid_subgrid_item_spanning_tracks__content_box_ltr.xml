@@ -1,0 +1,21 @@
+<test name="grid_subgrid_item_spanning_tracks__content_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="grid" box-sizing="content-box" direction="ltr" position="absolute" column-gap="10px" grid-template-columns="auto auto auto">
+      <div display="grid" box-sizing="content-box" direction="ltr" position="relative" column-gap="30px" padding-top="0px" padding-left="10px" padding-bottom="0px" padding-right="10px" grid-template-columns="subgrid" grid-column-start="span 3">
+        <div box-sizing="content-box" direction="ltr" position="relative" width="200px" height="10px" grid-column-start="span 2"/>
+        <div box-sizing="content-box" direction="ltr" position="relative" width="30px" height="10px"/>
+        <div box-sizing="content-box" direction="ltr" position="relative" width="150px" height="10px" grid-column-start="2" grid-column-end="span 2"/>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="290" height="20" resolved-rows="20px" resolved-columns="110px 110px 50px">
+      <node x="0" y="0" width="290" height="20" resolved-rows="10px 10px" resolved-columns="subgrid [] [] [] []">
+        <node x="10" y="0" width="200" height="10"/>
+        <node x="250" y="0" width="30" height="10"/>
+        <node x="130" y="10" width="150" height="10"/>
+      </node>
+    </node>
+  </expectations>
+</test>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Test description
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template-columns: 20px 30px 40px 50px;">
+  <div style="display: grid; grid-column: 1 / -1; grid-template-columns: subgrid [x] repeat(auto-fill, [y] [z]) [w];">
+    <div style="grid-column: y 1; height: 10px;"></div>
+    <div style="grid-column: z 1; height: 10px;"></div>
+    <div style="grid-column: w -1 / span 2; height: 10px;"></div>
+  </div>
+</div>
+
+</body>
+</html>

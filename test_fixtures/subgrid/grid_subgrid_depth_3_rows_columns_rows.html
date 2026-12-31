@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>
+    Test description
+  </title>
+</head>
+<body>
+
+<div id="test-root" style="display: grid; grid-template: auto auto auto / auto auto; gap: 10px;">
+  <div style="display: grid; grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: auto auto; padding: 1px 2px 3px 4px; column-gap: 4px;">
+    <div style="display: grid; grid-row: span 2; grid-column: span 2; grid-template-columns: subgrid; padding: 5px;">
+      <div style="display: grid; grid-row: span 2; grid-template-rows: subgrid; padding: 7px; row-gap: 20px;">
+    <div style="width: 30px; height: 40px;"></div>
+    <div style="width: 20px; height: 30px;"></div>
+      </div>
+    <div style="width: 50px; height: 10px;"></div>
+    <div style="width: 70px; height: 60px;"></div>
+    </div>
+    <div style="width: 45px; height: 15px;"></div>
+    <div style="width: 45px; height: 15px;"></div>
+  </div>
+  <div style="grid-column: 2; width: 20px; height: 200px; grid-row: 1 / span 2;"></div>
+</div>
+
+</body>
+</html>
