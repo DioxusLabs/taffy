@@ -219,8 +219,10 @@ pub fn style(value: &taffy::Style) -> Style {
         cephal::Line { start: placement(&value.grid_column.start), end: placement(&value.grid_column.end) };
     if value.display == t::Display::Grid {
         let grid = result.grid_mut();
-        grid.template_columns = value.grid_template_columns.iter().map(component).collect();
-        grid.template_rows = value.grid_template_rows.iter().map(component).collect();
+        grid.template_columns =
+            value.grid_template_columns.as_track_list().unwrap_or_default().iter().map(component).collect();
+        grid.template_rows =
+            value.grid_template_rows.as_track_list().unwrap_or_default().iter().map(component).collect();
         grid.auto_columns = value.grid_auto_columns.iter().copied().map(track).collect();
         grid.auto_rows = value.grid_auto_rows.iter().copied().map(track).collect();
         grid.auto_flow = grid_auto_flow(value.grid_auto_flow);
@@ -356,7 +358,7 @@ mod tests {
                     taffy::Style {
                         display,
                         padding: Rect::length(2.0),
-                        grid_template_columns: vec![fr(1.0)],
+                        grid_template_columns: vec![fr(1.0)].into(),
                         ..Default::default()
                     },
                     &[leaf],

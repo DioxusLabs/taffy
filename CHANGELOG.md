@@ -7,10 +7,13 @@
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
 - Fix absolutely positioned children of a `TaffyTree` node being placed against a stale grid area after the node stops being a grid container.
 - `length()` and `percent()` work with `Option<T>` for any type they support, rather than only `Option<f32>`.
+- Style types and CSS parsing for `subgrid`. Layout does not support subgrids yet, and treats `subgrid` as `none`.
 
 ### Breaking changes
 
 - `Style::gap`, `FlexboxContainerStyle::gap` and `GridContainerStyle::gap` are now a `Size<Option<LengthPercentage>>`, where `None` is the CSS value `normal`. Gaps written with `length()`, `percent()` or `zero()` don't need to change; other values need to be wrapped in `Some`.
+- `Style::grid_template_rows` and `Style::grid_template_columns` are now a `GridTemplate` rather than a `Vec<GridTemplateComponent>`, so that they can represent `subgrid`. A `Vec` of tracks can be converted with `.into()`. This also changes how these fields are serialized with the `serde` feature.
+- `GridContainerStyle::grid_template_rows`, `grid_template_columns` and `grid_template_tracks` now return a `GenericGridTemplate` rather than an `Option`, and `GridContainerStyle` has a new `SubgridLineNames` associated type.
 
 ## 0.17.0
 

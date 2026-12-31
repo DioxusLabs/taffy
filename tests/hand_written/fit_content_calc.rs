@@ -281,7 +281,7 @@ mod fit_content_calc {
             Style {
                 display: Display::Grid,
                 size: Size { width: length(100.0), height: length(300.0) },
-                grid_template_rows: vec![fit_content(calc(5.0, 0.1))],
+                grid_template_rows: vec![fit_content(calc(5.0, 0.1))].into(),
                 ..Default::default()
             },
             vec![Node::leaf(
@@ -329,7 +329,7 @@ mod fit_content_calc {
             Style {
                 display: Display::Grid,
                 size: Size { width: container_width, height: length(40.0) },
-                grid_template_columns: vec![column],
+                grid_template_columns: vec![column].into(),
                 ..Default::default()
             },
             vec![Node::leaf(50.0, 150.0, 10.0, Style::default())],
