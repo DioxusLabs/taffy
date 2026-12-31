@@ -1,6 +1,7 @@
 //! Helpers for use in unit tests within the grid module
+use super::super::OriginZeroLine;
+use super::super::placement::ItemPlacement;
 use super::super::types::{GridItem, NamedLineResolver};
-use super::super::{ItemPlacement, OriginZeroLine};
 use crate::geometry::InBothAbsAxis;
 use crate::prelude::*;
 use crate::style::{Dimension, GridPlacement, Style};

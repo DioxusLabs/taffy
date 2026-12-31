@@ -5,6 +5,7 @@ mod grid_item;
 mod grid_track;
 mod grid_track_counts;
 mod named;
+mod placed_grid;
 
 // Publish only locally in the grid module
 pub(super) use cell_occupancy::{CellOccupancyMatrix, CellOccupancyState};
@@ -14,6 +15,7 @@ pub(super) use grid_track::GridTrack;
 pub(super) use grid_track_counts::TrackCounts;
 pub(super) use named::{GridAreasMap, NamedLineResolver};
 pub use named::{GridLineNames, GridLineNamesIter};
+pub(super) use placed_grid::PlacedGrid;
 
 #[allow(unused_imports)]
 pub(super) use grid_track::GridTrackKind;
