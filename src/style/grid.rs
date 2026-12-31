@@ -467,15 +467,15 @@ pub trait GridItemStyle: CoreStyle {
     ///
     /// Only called if the tree sets [`SUPPORTS_SUBGRID`](crate::LayoutGridContainer::SUPPORTS_SUBGRID).
     #[inline(always)]
-    fn is_column_subgrid(&self) -> bool {
+    fn columns_are_subgridded(&self) -> bool {
         false
     }
 
     /// Whether the item is itself a CSS Grid container with `grid-template-rows: subgrid`
     ///
-    /// See [`is_column_subgrid`](Self::is_column_subgrid) for when this should return `false`.
+    /// See [`columns_are_subgridded`](Self::columns_are_subgridded) for when this should return `false`.
     #[inline(always)]
-    fn is_row_subgrid(&self) -> bool {
+    fn rows_are_subgridded(&self) -> bool {
         false
     }
 }

@@ -1664,11 +1664,11 @@ impl<S: CheapCloneStr> GridItemStyle for Style<S> {
         self.justify_self
     }
     #[inline(always)]
-    fn is_column_subgrid(&self) -> bool {
+    fn columns_are_subgridded(&self) -> bool {
         self.display == Display::Grid && matches!(self.grid_template_columns, GridTemplate::Subgrid(_))
     }
     #[inline(always)]
-    fn is_row_subgrid(&self) -> bool {
+    fn rows_are_subgridded(&self) -> bool {
         self.display == Display::Grid && matches!(self.grid_template_rows, GridTemplate::Subgrid(_))
     }
 }
@@ -1692,12 +1692,12 @@ impl<T: GridItemStyle> GridItemStyle for &'_ T {
         (*self).justify_self()
     }
     #[inline(always)]
-    fn is_column_subgrid(&self) -> bool {
-        (*self).is_column_subgrid()
+    fn columns_are_subgridded(&self) -> bool {
+        (*self).columns_are_subgridded()
     }
     #[inline(always)]
-    fn is_row_subgrid(&self) -> bool {
-        (*self).is_row_subgrid()
+    fn rows_are_subgridded(&self) -> bool {
+        (*self).rows_are_subgridded()
     }
 }
 

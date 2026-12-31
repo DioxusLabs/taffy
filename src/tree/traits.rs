@@ -356,7 +356,7 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
 
     /// Lay out a subgrid. Called instead of [`compute_child_layout`](LayoutPartialTree::compute_child_layout) for the
-    /// final layout of items for which [`GridItemStyle::is_column_subgrid`] or [`GridItemStyle::is_row_subgrid`]
+    /// final layout of items for which [`GridItemStyle::columns_are_subgridded`] or [`GridItemStyle::rows_are_subgridded`]
     /// returned `true`.
     ///
     /// Implementations should call [`compute_subgrid_layout`](crate::compute_subgrid_layout), and then

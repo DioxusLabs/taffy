@@ -75,8 +75,8 @@ impl<S: CheapCloneStr> SubgridAttachment<'_, S> {
 ///
 /// <https://www.w3.org/TR/css-grid-2/#subgrid-listing>
 pub(super) fn subgridded_axes(style: &impl GridItemStyle) -> InBothAbsAxis<bool> {
-    let horizontal = style.is_column_subgrid();
-    let vertical = style.is_row_subgrid();
+    let horizontal = style.columns_are_subgridded();
+    let vertical = style.rows_are_subgridded();
     let is_eligible = (horizontal || vertical) && !style.contain().intersects(Contain::CONTENT);
     InBothAbsAxis { horizontal: is_eligible && horizontal, vertical: is_eligible && vertical }
 }
