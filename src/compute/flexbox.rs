@@ -1221,7 +1221,13 @@ fn determine_flex_base_size(
             child.min_size.or(child.overflow.map(Overflow::maybe_into_automatic_min_size).into()).main(dir);
 
         child.resolved_minimum_main_size = style_min_main_size.unwrap_or_else(|| {
-            let min_content_main_size = {
+            // The automatic minimum size is never more than the item's definite main size. If the item can neither
+            // shrink nor grow then it keeps its flex base size, so if that is at least the item's main size then the
+            // minimum has no effect and measuring the item's min-content size can be skipped.
+            let is_inflexible = child.flex_shrink == 0.0 && child.flex_grow == 0.0;
+            let known_main_size = child.size.main(dir).filter(|size| is_inflexible && child.flex_basis >= *size);
+
+            let min_content_main_size = known_main_size.unwrap_or_else(|| {
                 let child_available_space = Size::MIN_CONTENT.with_cross(dir, cross_axis_available_space);
 
                 debug_log!("COMPUTE CHILD MIN SIZE:");
@@ -1234,7 +1240,7 @@ fn determine_flex_base_size(
                     dir.main_axis(),
                     Line::FALSE,
                 )
-            };
+            });
 
             // 4.5. Automatic Minimum Size of Flex Items
             // https://www.w3.org/TR/css-flexbox-1/#min-size-auto

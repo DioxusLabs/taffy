@@ -127,6 +127,31 @@ fn huge_nested_benchmarks(c: &mut Criterion) {
     group.finish();
 }
 
+/// Items which have a definite size and neither shrink nor grow (`flex: none`), so their content never affects their size
+fn inflexible_benchmarks(c: &mut Criterion) {
+    let node_counts = [
+        #[cfg(feature = "small")]
+        1_000u32,
+        10_000,
+        #[cfg(feature = "large")]
+        100_000,
+    ];
+
+    let mut group = benchmark_group(c, "inflexible nested");
+    let style = Style { size: length(10.0), flex_shrink: 0.0, ..Default::default() };
+    for node_count in node_counts.iter() {
+        benchmark_each_library!(
+            "",
+            group,
+            builder,
+            node_count,
+            || FixedStyleGenerator(style.clone()),
+            builder.build_deep_hierarchy(*node_count, 10)
+        );
+    }
+    group.finish();
+}
+
 fn wide_benchmarks(c: &mut Criterion) {
     let node_counts = [
         #[cfg(feature = "small")]
@@ -293,6 +318,7 @@ fn super_deep_benchmarks(c: &mut Criterion) {
 
 fn taffy_benchmarks(c: &mut Criterion) {
     huge_nested_benchmarks(c);
+    inflexible_benchmarks(c);
     wide_benchmarks(c);
     absolute_benchmarks(c);
     deep_auto_benchmarks(c);

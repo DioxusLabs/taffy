@@ -21,6 +21,33 @@ mod caching {
         assert_eq!(taffy.get_node_context_mut(leaf).unwrap().count, 6);
     }
 
+    /// The automatic minimum size of a flex item is at most its definite main size. An item that neither shrinks nor
+    /// grows keeps that size whatever its content is, so its min-content size does not need to be measured.
+    /// (Without that short-circuit the leaf is measured 11 times in both cases)
+    #[test]
+    #[cfg(feature = "flexbox")]
+    fn measure_count_inflexible_item_with_definite_size() {
+        fn measure_count(flex_direction: FlexDirection, item_style: Style) -> usize {
+            let mut taffy = new_test_tree();
+            let leaf = taffy.new_leaf_with_context(Style::default(), NODE_CONTEXT).unwrap();
+            let content = taffy.new_with_children(Style { flex_direction, ..Default::default() }, &[leaf]).unwrap();
+            let cross = if flex_direction == FlexDirection::Row { FlexDirection::Column } else { FlexDirection::Row };
+            let item_style = Style { size: length(80.0), flex_direction: cross, ..item_style };
+            let item = taffy.new_with_children(item_style, &[content]).unwrap();
+            let root = taffy.new_with_children(Style { flex_direction, ..Default::default() }, &[item]).unwrap();
+            taffy.compute_layout_with_measure(root, Size::MAX_CONTENT, test_measure_function).unwrap();
+            assert_eq!(taffy.layout(item).unwrap().size, Size { width: 80.0, height: 80.0 });
+            taffy.get_node_context_mut(leaf).unwrap().count
+        }
+
+        for flex_direction in [FlexDirection::Row, FlexDirection::Column] {
+            let inflexible = Style { flex_shrink: 0.0, ..Default::default() };
+            assert_eq!(measure_count(flex_direction, inflexible), 9);
+            // How far this item can shrink depends on its content
+            assert_eq!(measure_count(flex_direction, Style::default()), 11);
+        }
+    }
+
     #[test]
     #[cfg(feature = "grid")]
     fn measure_count_grid() {
