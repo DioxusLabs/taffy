@@ -6,6 +6,7 @@
 - Parse `grid-auto-flow` keywords case-insensitively and reject repeated or conflicting keywords.
 - Reject negative track sizes when parsing CSS grid tracks, including `minmax()` and `fit-content()` arguments.
 - Flexbox: freeze an item whose used flex factor is zero before computing the initial free space, also if its other flex factor is not zero.
+- Fix absolutely positioned children of a `TaffyTree` node being placed against a stale grid area after the node stops being a grid container.
 
 ## 0.17.0
 
