@@ -103,6 +103,26 @@ fn relayout_benchmarks(c: &mut Criterion) {
         group.finish();
     }
 
+    // Vary only the definite parent height. Cycle through more sizes than the
+    // measurement cache can hold so a resize cannot just reuse the last two keys.
+    let mut group = c.benchmark_group("relayout/height");
+    for containers in CONTAINERS {
+        let (mut taffy, root, _) = build_tree(containers, 10, 4);
+        let node_count = taffy.total_node_count();
+        let mut style = taffy.style(root).unwrap().clone();
+        style.size.height = percent(1.0);
+        taffy.set_style(root, style).unwrap();
+        let mut step = 0;
+        group.bench_function(BenchmarkId::new(containers.0, node_count), |b| {
+            b.iter(|| {
+                step = (step + 1) % 16;
+                let height = 800.0 + step as f32;
+                taffy.compute_layout(root, Size { width: length(2000.0), height: length(height) }).unwrap();
+            })
+        });
+    }
+    group.finish();
+
     // Laying out a tree whose caches are all still valid for a different available space: the root is
     // laid out again and every node whose inputs did not change is answered from its cache.
     let mut group = c.benchmark_group("relayout/resize");
@@ -170,6 +190,26 @@ fn cache_benchmarks(c: &mut Criterion) {
     }
 
     let mut group = c.benchmark_group("cache");
+
+    // Isolate the cost of invalidating an otherwise identical intrinsic measurement.
+    // Cycle through more parent heights than fit in the cache.
+    group.bench_function("measure_changing_parent_height", |b| {
+        let mut cache = Cache::new();
+        let mut input =
+            LayoutInput { axis: RequestedAxis::Horizontal, known_dimensions: Size::NONE, ..measure_input(0.0) };
+        let mut step = 0;
+        b.iter(|| {
+            step = (step + 1) % 16;
+            let height = 800.0 + step as f32;
+            input.parent_size.height = Some(height);
+            let size = cache.get(black_box(&input)).unwrap_or_else(|| {
+                let measured = output(height);
+                cache.store(&input, measured.clone());
+                measured
+            });
+            black_box(size)
+        });
+    });
 
     // Looks up each of the nine measure entries of a full cache once
     group.bench_function("get_measure_hit_x9", |b| {
