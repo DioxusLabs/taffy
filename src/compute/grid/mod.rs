@@ -746,7 +746,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             },
         };
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
-        let (overflow_contribution, y_position, height, baseline) = align_and_position_item(
+        let (overflow_contribution, y_position, height, baselines) = align_and_position_item(
             tree,
             item.node,
             index as u32,
@@ -764,7 +764,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         );
         item.y_position = y_position;
         item.height = height;
-        item.baseline = baseline;
+        item.baseline = baselines.first;
+        item.last_baseline = baselines.last;
 
         #[cfg(feature = "content_size")]
         {
@@ -933,10 +934,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         return output;
     }
 
-    // Determine the grid container baseline(s) (currently we only compute the first baseline)
-    // Layout containment suppresses the box's baseline for baseline-alignment purposes
-    let grid_container_baseline: Option<f32> = if contain.suppresses_baseline() {
-        None
+    // Determine the grid container's first and last baselines
+    // See https://www.w3.org/TR/css-grid-1/#grid-baselines
+    // Layout containment suppresses the box's baselines for baseline-alignment purposes
+    let grid_container_baselines = if contain.suppresses_baseline() {
+        Baselines::NONE
     } else {
         // Get the row index of the first row containing items
         let first_row = items.iter().map(|item| item.row_indexes.start).min().unwrap();
@@ -950,8 +952,16 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         } else {
             first_row_items.find(|item| item.participates_in_baseline_alignment()).unwrap_or(first_item)
         };
+        let first = item.y_position + item.baseline.unwrap_or(item.height);
 
-        Some(item.y_position + item.baseline.unwrap_or(item.height))
+        // The last baseline is generated analogously from the items in the last row containing items, in reverse
+        // grid order. Last-baseline alignment is not supported, so no item participates in the last row's
+        // last-baseline alignment group and the baseline comes from the last item in that row.
+        let last_row = items.iter().map(|item| item.row_indexes.end).max().unwrap();
+        let item = items.iter().rev().find(|item| item.row_indexes.end == last_row).unwrap();
+        let last = item.y_position + item.last_baseline.unwrap_or(item.height);
+
+        Baselines { first: Some(first), last: Some(last) }
     };
 
     // A scroll container's own padding at the end of the content is part of its scrollable
@@ -983,7 +993,7 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let mut output = LayoutOutput::from_sizes_and_baselines(
         container_border_box,
         scrollable_overflow_rect,
-        Baselines::from_first(grid_container_baseline),
+        grid_container_baselines,
     );
     output.oof_candidates = oof_candidates;
     output.oof_positioning_area = oof_positioning_area;
@@ -1447,5 +1457,102 @@ impl DetailedGridItemsInfo {
             column_start: to_one_indexed_grid_line(grid_item.column_indexes.start),
             column_end: to_one_indexed_grid_line(grid_item.column_indexes.end),
         }
+    }
+}
+
+#[cfg(all(test, feature = "taffy_tree"))]
+mod tests {
+    use crate::prelude::*;
+    use crate::tree::TaffyView;
+    use crate::{Baselines, Contain, LayoutInput, LayoutOutput, LayoutPartialTreeExt, Overflow, Point, SizingMode};
+
+    /// Leaf context: a fixed border-box size and the baselines the leaf reports
+    type Leaf = (Size<f32>, Baselines);
+
+    /// Lays out the grid container `root` and returns its baselines (which are not stored in its `Layout`)
+    fn grid_baselines(taffy: &mut TaffyTree<Leaf>, root: NodeId) -> Baselines {
+        let measure_function = |_: LayoutInput, _: NodeId, context: Option<&mut Leaf>, _: &Style| {
+            let (size, baselines) = *context.unwrap();
+            LayoutOutput::from_sizes_and_baselines(size, crate::ScrollableOverflow::ZERO, baselines)
+        };
+        let mut view = TaffyView { taffy, measure_function };
+        view.perform_child_layout(
+            root,
+            Size::NONE,
+            Size::NONE,
+            Size::MAX_CONTENT,
+            SizingMode::InherentSize,
+            Line::FALSE,
+        )
+        .baselines
+    }
+
+    fn leaf(taffy: &mut TaffyTree<Leaf>, style: Style, height: f32, first: Option<f32>, last: Option<f32>) -> NodeId {
+        taffy.new_leaf_with_context(style, (Size { width: 20.0, height }, Baselines { first, last })).unwrap()
+    }
+
+    fn grid(taffy: &mut TaffyTree<Leaf>, contain: Contain, children: &[NodeId]) -> NodeId {
+        let style = Style {
+            display: Display::Grid,
+            align_items: AlignItems::START,
+            grid_template_columns: vec![length(50.0), length(50.0)],
+            grid_template_rows: vec![length(50.0), length(50.0)],
+            contain,
+            ..Default::default()
+        };
+        taffy.new_with_children(style, children).unwrap()
+    }
+
+    /// The last baseline comes from the last item (in grid order) in the last row containing items
+    #[test]
+    fn last_baseline_is_from_last_item_in_last_row() {
+        let mut taffy = TaffyTree::new();
+        let a = leaf(&mut taffy, Style::default(), 30.0, Some(10.0), Some(20.0));
+        let b = leaf(&mut taffy, Style::default(), 30.0, Some(12.0), Some(22.0));
+        let c = leaf(&mut taffy, Style::default(), 30.0, Some(5.0), Some(15.0));
+        let d = leaf(&mut taffy, Style::default(), 30.0, Some(7.0), Some(25.0));
+        let root = grid(&mut taffy, Contain::NONE, &[a, b, c, d]);
+
+        assert_eq!(grid_baselines(&mut taffy, root), Baselines { first: Some(10.0), last: Some(75.0) });
+    }
+
+    /// An item spanning into the last row intersects it, so it supplies the last baseline when it is last in
+    /// grid order, and an item with no last baseline synthesizes one from its border-box bottom edge
+    #[test]
+    fn last_baseline_from_spanning_item_without_baseline_is_synthesized() {
+        let mut taffy = TaffyTree::new();
+        let a = leaf(&mut taffy, Style::default(), 30.0, Some(10.0), Some(20.0));
+        let c = leaf(&mut taffy, Style::default(), 30.0, Some(5.0), Some(15.0));
+        let spanning_style = Style {
+            grid_row: Line { start: line(1), end: span(2) },
+            grid_column: Line { start: line(2), end: auto() },
+            ..Default::default()
+        };
+        let spanning = leaf(&mut taffy, spanning_style, 80.0, None, None);
+        let root = grid(&mut taffy, Contain::NONE, &[a, c, spanning]);
+
+        assert_eq!(grid_baselines(&mut taffy, root), Baselines { first: Some(10.0), last: Some(80.0) });
+    }
+
+    /// A scroll container item's last baseline is clamped to its border box
+    #[test]
+    fn last_baseline_of_scroll_container_item_is_clamped() {
+        let mut taffy = TaffyTree::new();
+        let a = leaf(&mut taffy, Style::default(), 30.0, Some(10.0), Some(20.0));
+        let scroll_style = Style { overflow: Point { x: Overflow::Hidden, y: Overflow::Hidden }, ..Default::default() };
+        let scroll = leaf(&mut taffy, scroll_style, 30.0, Some(10.0), Some(100.0));
+        let root = grid(&mut taffy, Contain::NONE, &[a, scroll]);
+
+        assert_eq!(grid_baselines(&mut taffy, root), Baselines { first: Some(10.0), last: Some(30.0) });
+    }
+
+    /// Layout containment suppresses both baselines
+    #[test]
+    fn layout_containment_suppresses_both_baselines() {
+        let mut taffy = TaffyTree::new();
+        let a = leaf(&mut taffy, Style::default(), 30.0, Some(10.0), Some(20.0));
+        let root = grid(&mut taffy, Contain::LAYOUT, &[a]);
+
+        assert_eq!(grid_baselines(&mut taffy, root), Baselines::NONE);
     }
 }

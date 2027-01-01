@@ -319,7 +319,7 @@ impl BlockContext<'_> {
     }
 }
 
-use super::common::alignment::{apply_alignment_fallback, child_first_baseline, compute_alignment_offset};
+use super::common::alignment::{apply_alignment_fallback, child_baseline, compute_alignment_offset};
 #[cfg(feature = "content_size")]
 use super::common::scrollable_overflow::{
     ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
@@ -1876,7 +1876,7 @@ fn perform_final_layout_on_in_flow_children<Tree: LayoutBlockContainer>(
             // that has one. The child's relative offset does not affect it.
             if first_baseline.is_none() {
                 let child_baseline =
-                    child_first_baseline(item_layout.baselines.first, item_layout.size.height, item.overflow.y);
+                    child_baseline(item_layout.baselines.first, item_layout.size.height, item.overflow.y);
                 first_baseline = child_baseline.map(|baseline| location.y - inset_offset.y + baseline);
             }
 
