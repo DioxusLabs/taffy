@@ -1,0 +1,19 @@
+<test name="absolute_flex_row_auto_width_inset_right_100_percent__border_box_ltr" use-rounding="true">
+  <viewport width="max-content" height="max-content"/>
+  <input>
+    <div display="block" direction="ltr" position="relative" width="340px" height="100px">
+      <div display="flex" direction="ltr" position="absolute" right="100%">
+        <text display="block" direction="ltr" position="relative">
+          HHHHHH​HHHHHH​HHHHHH​HHHHHH​HHHHHH​HHHHHH​HHHHHH​HHHHHH
+        </text>
+      </div>
+    </div>
+  </input>
+  <expectations>
+    <node x="0" y="0" width="340" height="100">
+      <node x="-60" y="0" width="60" height="80">
+        <node x="0" y="0" width="60" height="80"/>
+      </node>
+    </node>
+  </expectations>
+</test>
