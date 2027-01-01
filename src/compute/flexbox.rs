@@ -1818,7 +1818,7 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
     let exactly_sized = !growing & !shrinking;
 
     // 2. Size inflexible items. Freeze, setting its target main size to its hypothetical main size
-    //    - Any item that has a flex factor of zero
+    //    - Any item that has a flex factor of zero (the factor chosen in step 1)
     //    - If using the flex grow factor: any item that has a flex base size
     //      greater than its hypothetical main size
     //    - If using the flex shrink factor: any item that has a flex base size
@@ -1829,7 +1829,8 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         child.target_size.set_main(constants.dir, inner_target_size);
 
         if exactly_sized
-            || (child.flex_grow == 0.0 && child.flex_shrink == 0.0)
+            || (growing && child.flex_grow == 0.0)
+            || (shrinking && child.flex_shrink == 0.0)
             || (growing && child.flex_basis > child.hypothetical_inner_size.main(constants.dir))
             || (shrinking && child.flex_basis < child.hypothetical_inner_size.main(constants.dir))
         {
