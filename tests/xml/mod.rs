@@ -19834,6 +19834,66 @@ mod flex {
     }
 
     #[test]
+    fn percentage_padding_flex_basis_row__border_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row__border_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row__content_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row__content_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row__border_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row__border_box_rtl");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row__content_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row__content_box_rtl");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_intrinsic_width__border_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_intrinsic_width__border_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_intrinsic_width__content_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_intrinsic_width__content_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_intrinsic_width__border_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_intrinsic_width__border_box_rtl");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_intrinsic_width__content_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_intrinsic_width__content_box_rtl");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_shrink__border_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_shrink__border_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_shrink__content_box_ltr() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_shrink__content_box_ltr");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_shrink__border_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_shrink__border_box_rtl");
+    }
+
+    #[test]
+    fn percentage_padding_flex_basis_row_shrink__content_box_rtl() {
+        crate::run_xml_test("flex", "percentage_padding_flex_basis_row_shrink__content_box_rtl");
+    }
+
+    #[test]
     fn percentage_padding_should_calculate_based_only_on_width__border_box_ltr() {
         crate::run_xml_test("flex", "percentage_padding_should_calculate_based_only_on_width__border_box_ltr");
     }

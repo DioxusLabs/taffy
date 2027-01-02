@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../scripts/gentest/test_helper.js"></script>
+  <link rel="stylesheet" type="text/css" href="../../scripts/gentest/test_base_style.css">
+  <title>Percentage padding in a shrinking flex row with automatic and zero minimum sizes</title>
+</head>
+<body>
+
+<div id="test-root" style="display: flex; flex-direction: column; align-items: flex-start;">
+  <div style="display: flex; width: 160px;">
+    <div style="display: block; padding: 0 10%;">
+      <div style="width: 100px; height: 20px;"></div>
+    </div>
+    <div style="width: 60px; min-width: 0;"></div>
+  </div>
+  <div style="display: flex; width: 160px;">
+    <div style="display: block; padding: 0 10%; min-width: 0;">
+      <div style="width: 100px; height: 20px;"></div>
+    </div>
+    <div style="width: 60px; min-width: 0;"></div>
+  </div>
+</div>
+
+</body>
+</html>
